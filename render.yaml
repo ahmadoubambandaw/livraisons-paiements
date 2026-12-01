@@ -1,0 +1,36 @@
+databases:
+  - name: livraisons-db
+    databaseName: livraisons
+    plan: free
+
+services:
+  - type: web
+    name: livraisons-api
+    runtime: python
+    plan: free
+    buildCommand: ./build.sh
+    startCommand: gunicorn config.wsgi:application
+    healthCheckPath: /api/auth/login/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: DATABASE_URL
+        fromDatabase: { name: livraisons-db, property: connectionString }
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: livraisons-api.onrender.com
+      - key: CORS_ORIGINS            # URL Netlify du frontend
+        sync: false
+      - key: CSRF_TRUSTED_ORIGINS    # ex: https://livraisons-api.onrender.com
+        sync: false
+      - key: DJANGO_SUPERUSER_USERNAME
+        sync: false
+      - key: DJANGO_SUPERUSER_PASSWORD
+        sync: false
+      - key: DJANGO_SUPERUSER_EMAIL
+        sync: false
+      - key: CLOUDINARY_URL          # stockage des QR et preuves
+        sync: false

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Livraisons & paiements — démo</title>
+<style>
+:root{--bg:#f4f6f8;--fg:#17212b;--card:#fff;--b:#dde3e8;--c:#0f766e;--onc:#fff;--mut:#667085;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1418;--fg:#e6edf3;--card:#18212a;--b:#2a3642;--c:#2dd4bf;--onc:#04201c;--mut:#93a1b0}}
+:root[data-theme="dark"]{--bg:#0e1418;--fg:#e6edf3;--card:#18212a;--b:#2a3642;--c:#2dd4bf;--onc:#04201c;--mut:#93a1b0}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+header{background:var(--c);color:var(--onc);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+nav{display:flex;gap:6px;padding:10px 12px;overflow-x:auto}nav button{white-space:nowrap}
+main{padding:0 12px 40px;max-width:900px;margin:auto}
+button,input,select,textarea{font:inherit;padding:9px 10px;border:1px solid var(--b);border-radius:8px;background:var(--card);color:var(--fg)}
+button{background:var(--c);color:var(--onc);border:0;cursor:pointer}
+button.g{background:transparent;color:var(--c);border:1px solid var(--c)}header button.g{color:var(--onc);border-color:var(--onc)}
+.card{background:var(--card);border:1px solid var(--b);border-radius:12px;padding:12px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.grid .card{margin:0}.grid b{display:block;font-size:1.25rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}form.col{display:grid;gap:8px}
+.badge{padding:2px 8px;border-radius:99px;font-size:.78rem;background:rgba(128,128,128,.25)}
+.confirmed,.matched,.delivered{background:rgba(34,197,94,.28)}.pending{background:rgba(245,158,11,.3)}.to_check,.unidentified,.failed{background:rgba(239,68,68,.28)}
+.mut{color:var(--mut);font-size:.9rem}.note{background:rgba(245,158,11,.2);padding:8px 14px;font-size:.85rem}.msg{background:rgba(34,197,94,.22);padding:8px 14px}
+svg.qr{width:180px;height:180px;background:#fff;border-radius:8px;padding:6px}
+</style></head><body><div id="app"></div>
+<script>
+const F=n=>Number(n||0).toLocaleString('fr-FR')+' F';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const L={pending:'En attente',confirmed:'Confirmé',matched:'Confirmé',to_check:'À vérifier',unidentified:'Non identifié',failed:'Échoué',created:'Créée',assigned:'Attribuée',picked_up:'Récupérée',on_the_way:'En route',delivered:'Livrée',on:'Actif',off:'Inactif'};
+const B=s=>`<span class="badge ${s=='on'?'confirmed':s=='off'?'failed':s}">${L[s]||s}</span>`;
+let n=100;const id=()=>++n;
+const db={
+users:[{id:1,name:'Moussa Diop',phone:'77 100 00 01',on:true},{id:2,name:'Fatou Sow',phone:'77 100 00 02',on:true}],
+accounts:[{id:1,provider:'Wave',label:'Wave principal',on:true},{id:2,provider:'Orange Money',label:'OM boutique',on:true}],
+orders:[
+{id:1,name:'Awa Ndiaye',phone:'77 555 12 12',addr:'Plateau, Dakar',items:'Robe + sac',amount:15000,driver:1,pay:'pending',del:'assigned'},
+{id:2,name:'Ibrahima Fall',phone:'76 222 33 44',addr:'Parcelles Assainies',items:'Baskets',amount:8000,driver:1,pay:'pending',del:'assigned'},
+{id:3,name:'Khady Gueye',phone:'78 901 02 03',addr:'Almadies',items:'Parfum',amount:8000,driver:2,pay:'pending',del:'assigned'},
+{id:4,name:'Omar Ba',phone:'70 333 44 55',addr:'Mermoz',items:'Montre',amount:25000,driver:null,pay:'pending',del:'created'}],
+tx:[]};
+const S={role:null,tab:'dash',msg:''};
+const acc=i=>db.accounts.find(a=>a.id==i);
+const drv=()=>db.users.filter(u=>u.on).map(u=>[u.id,u.name]);
+const opts=(l,sel)=>l.map(([v,t])=>`<option value="${v}"${v==sel?' selected':''}>${esc(t)}</option>`).join('');
+function qr(seed){let x=seed*9301+49297,r='';const rnd=()=>(x=(x*9301+49297)%233280)/233280;
+const fin=(a,b)=>a>=0&&a<7&&b>=0&&b<7?(a==0||a==6||b==0||b==6||(a>1&&a<5&&b>1&&b<5)):null;
+for(let i=0;i<21;i++)for(let j=0;j<21;j++){let v=fin(i,j);if(v===null)v=fin(i,j-14);if(v===null)v=fin(i-14,j);if(v===null)v=rnd()>.52;if(v)r+=`<rect x="${j}" y="${i}" width="1" height="1"/>`}
+return `<svg class="qr" viewBox="0 0 21 21" fill="#111">${r}</svg>`}
+function link(t,o,mode,reason){t.status='matched';t.order=o.id;t.mode=mode;t.reason=reason;o.pay='confirmed'}
+function reconcile(t){const c=db.orders.filter(o=>o.pay==='pending'&&o.amount===t.amount);
+if(c.length===1)link(t,c[0],'auto','');
+else if(c.length>1){t.status='to_check';c.forEach(o=>o.pay='to_check')}
+else t.status='unidentified'}
+function dash(){const m=db.tx.filter(t=>t.status==='matched'),conf=m.reduce((a,t)=>a+t.amount,0),fees=m.reduce((a,t)=>a+t.fees,0),
+pend=db.orders.filter(o=>['pending','to_check'].includes(o.pay)).reduce((a,o)=>a+o.amount,0);
+const k=[['Encaissé confirmé',F(conf)],['En attente',F(pend)],['Frais',F(fees)],['Net estimé',F(conf-fees)],['Commandes',db.orders.length],['Livraisons en cours',db.orders.filter(o=>['assigned','picked_up','on_the_way'].includes(o.del)).length],['Transactions à vérifier',db.tx.filter(t=>['to_check','unidentified'].includes(t.status)).length]];
+return `<div class="grid">${k.map(([t,v])=>`<div class="card"><span class="mut">${t}</span><b>${v}</b></div>`).join('')}</div><p class="mut">Solde disponible : non affiché tant que le prestataire ne le fournit pas.</p>`}
+function orders(){return `<form class="card col" data-f="order"><b>Nouvelle commande</b>
+<input name="name" required placeholder="Nom du client"><input name="phone" required placeholder="Téléphone"><input name="addr" required placeholder="Adresse">
+<input name="items" required placeholder="Détail"><input name="amount" type="number" min="1" required placeholder="Montant (FCFA)">
+<select name="driver"><option value="">Livreur (à attribuer)</option>${opts(drv())}</select><button>Créer</button></form>`+
+db.orders.map(o=>`<div class="card"><b>#${o.id} · ${esc(o.name)}</b> — ${F(o.amount)}<div class="mut">${esc(o.addr)} · ${esc(o.phone)}</div>
+<div class="row">${B(o.pay)}${B(o.del)}<select data-a="assign" data-id="${o.id}"><option value="">Sans livreur</option>${opts(drv(),o.driver)}</select></div></div>`).join('')}
+function txs(){return `<form class="card col" data-f="tx"><b>Importer une transaction (source fiable)</b>
+<p class="mut" style="margin:0">Essayez 15000 (rapprochement auto), puis 8000 (2 commandes → à vérifier), puis re-saisissez la même référence (doublon).</p>
+<select name="acc" required>${opts(db.accounts.filter(a=>a.on).map(a=>[a.id,a.provider+' — '+a.label]))}</select>
+<input name="ref" required placeholder="Référence prestataire"><input name="amount" type="number" min="1" required placeholder="Montant reçu"><input name="fees" type="number" min="0" placeholder="Frais"><button>Importer</button></form>`+
+db.tx.map(t=>{const c=db.orders.filter(o=>['pending','to_check'].includes(o.pay)&&o.amount===t.amount);
+return `<div class="card"><b>${esc(t.ref)}</b> — ${F(t.amount)} ${B(t.status)}<div class="mut">${t.at} · ${esc(acc(t.acc)?.label)}${t.order?` · commande #${t.order} (${t.mode==='auto'?'auto':'manuel : '+esc(t.reason)})`:''}</div>
+${['to_check','unidentified'].includes(t.status)?`<form class="row" data-f="match" data-id="${t.id}"><select name="order" required><option value="">Commande de ${F(t.amount)}…</option>${opts(c.map(o=>[o.id,'#'+o.id+' '+o.name]))}</select><input name="reason" required placeholder="Motif (obligatoire)"><button>Valider</button></form>`:''}</div>`}).join('')}
+function team(){return `<form class="card col" data-f="user"><b>Nouveau livreur</b><input name="name" required placeholder="Nom complet"><input name="phone" placeholder="Téléphone"><button>Créer</button></form>`+
+db.users.map(u=>`<div class="card row"><b>${esc(u.name)}</b><span class="mut">${esc(u.phone)}</span>${B(u.on?'on':'off')}<button class="g" data-a="tuser" data-id="${u.id}">${u.on?'Désactiver':'Réactiver'}</button></div>`).join('')}
+function accs(){return `<form class="card col" data-f="acc"><b>Nouveau compte marchand (QR fixe)</b><select name="provider"><option>Wave</option><option>Orange Money</option></select><input name="label" required placeholder="Libellé"><button>Enregistrer</button></form>`+
+db.accounts.map(a=>`<div class="card"><div class="row"><b>${a.provider} — ${esc(a.label)}</b>${B(a.on?'on':'off')}<button class="g" data-a="tacc" data-id="${a.id}">${a.on?'Désactiver':'Activer'}</button></div>${qr(a.id)}<div class="mut">QR fictif de démonstration</div></div>`).join('')}
+function driver(){return '<h3>Mes missions</h3>'+db.orders.filter(o=>o.driver===1).map(o=>`<div class="card"><b>#${o.id} · ${esc(o.name)}</b> — à payer : ${F(o.amount)}
+<div>${esc(o.addr)} · ${esc(o.phone)}</div><div class="mut">${esc(o.items)}</div><div class="row">${B(o.pay)}${B(o.del)}</div>
+<div class="row">${[['picked_up','Récupéré'],['on_the_way','En route'],['delivered','Livré'],['failed','Échec']].map(([s,l])=>`<button class="${o.del===s?'':'g'}" data-a="step" data-id="${o.id}" data-v="${s}">${l}</button>`).join('')}<button class="g" data-a="claim" data-id="${o.id}">Le client dit avoir payé</button></div></div>`).join('')+
+'<h3>QR code de paiement</h3><p class="mut">Le client paie directement l\'entreprise. Ne jamais encaisser d\'argent.</p>'+db.accounts.filter(a=>a.on).map(a=>`<div class="card"><b>${a.provider} — ${esc(a.label)}</b><br>${qr(a.id)}</div>`).join('')}
+function render(){const el=document.getElementById('app');
+if(!S.role){el.innerHTML=`<main><div class="card"><h2>🚚 Livraisons & paiements</h2><p>Démo interactive : données fictives, rien n'est enregistré. Choisissez un profil :</p><div class="row"><button data-a="login" data-v="admin">Administrateur</button><button class="g" data-a="login" data-v="driver">Livreur (Moussa)</button></div></div></main>`;return}
+const tabs=[['dash','Tableau de bord'],['orders','Commandes'],['tx','Transactions'],['team','Livreurs'],['acc','Comptes marchands']];
+const v={dash,orders,tx:txs,team,acc:accs};
+el.innerHTML=`<header><b>🚚 Livraisons</b><span>${S.role==='admin'?'Administrateur':'Moussa'} <button class="g" data-a="out">Quitter</button></span></header><div class="note">Démo : données fictives. Rechargez la page pour réinitialiser.</div>`+(S.msg?`<div class="msg">${esc(S.msg)}</div>`:'')+
+(S.role==='admin'?`<nav>${tabs.map(([k,t])=>`<button class="${S.tab===k?'':'g'}" data-a="tab" data-v="${k}">${t}</button>`).join('')}</nav>`:'')+`<main>${S.role==='admin'?v[S.tab]():driver()}</main>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.tagName==='SELECT')return;const{a,v,id:i}=b.dataset,o=db.orders.find(x=>x.id==i);S.msg='';
+if(a==='login'){S.role=v;S.tab='dash'}if(a==='out')S.role=null;if(a==='tab')S.tab=v;
+if(a==='step')o.del=v;if(a==='claim')S.msg="Signalement enregistré. Le paiement reste à vérifier par l'administrateur.";
+if(a==='tuser'){const u=db.users.find(x=>x.id==i);u.on=!u.on}if(a==='tacc'){const c=acc(i);c.on=!c.on}render()});
+document.addEventListener('change',e=>{if(e.target.dataset.a==='assign'){const o=db.orders.find(x=>x.id==e.target.dataset.id);o.driver=+e.target.value||null;if(o.driver&&o.del==='created')o.del='assigned';S.msg='';render()}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),k=f.dataset.f;S.msg='';
+if(k==='order'){db.orders.unshift({id:id(),name:d.name,phone:d.phone,addr:d.addr,items:d.items,amount:+d.amount,driver:+d.driver||null,pay:'pending',del:d.driver?'assigned':'created'});S.msg='Commande créée.'}
+if(k==='tx'){if(db.tx.some(t=>t.acc==d.acc&&t.ref===d.ref))S.msg='Référence déjà enregistrée : doublon ignoré, aucun double encaissement.';
+else{const t={id:id(),acc:+d.acc,ref:d.ref,amount:+d.amount,fees:+d.fees||0,at:new Date().toLocaleString('fr-FR'),status:'pending'};db.tx.unshift(t);reconcile(t);S.msg='Transaction : '+L[t.status]+'.'}}
+if(k==='match'){const t=db.tx.find(x=>x.id==f.dataset.id),o=db.orders.find(x=>x.id==d.order);
+if(!d.reason.trim())S.msg='Motif obligatoire.';else{link(t,o,'manual',d.reason);if(!db.tx.some(x=>x.status==='to_check'&&x.amount===t.amount))db.orders.forEach(x=>{if(x.pay==='to_check'&&x.amount===t.amount)x.pay='pending'});S.msg='Rapprochement manuel enregistré (journalisé).'}}
+if(k==='user'){db.users.push({id:id(),name:d.name,phone:d.phone,on:true});S.msg='Livreur ajouté.'}
+if(k==='acc'){db.accounts.push({id:id(),provider:d.provider,label:d.label,on:true});S.msg='Compte marchand ajouté.'}
+render()});
+render();
+</script></body></html>
