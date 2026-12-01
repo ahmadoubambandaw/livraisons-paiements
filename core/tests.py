@@ -116,3 +116,36 @@ class PermissionTests(BaseCase):
         r = self.client.get('/api/merchant-accounts/')
         self.assertEqual(r.status_code, 200)
         self.assertNotIn('merchant_reference', r.data[0])
+
+
+def _image(name='doc.png'):
+    import io
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new('RGB', (10, 10), 'white').save(buf, 'PNG')
+    return SimpleUploadedFile(name, buf.getvalue(), content_type='image/png')
+
+
+class DriverFileTests(BaseCase):
+    def test_admin_uploads_document_and_missing_list_shrinks(self):
+        self.client.force_authenticate(self.admin)
+        r = self.client.post('/api/driver-documents/', {'driver': self.d1.pk, 'kind': 'cni', 'number': '1 751 1990 01234', 'file': _image()}, format='multipart')
+        self.assertEqual(r.status_code, 201, r.data)
+        u = self.client.get(f'/api/users/{self.d1.pk}/').data
+        self.assertEqual(len(u['documents']), 1)
+        self.assertNotIn('cni', u['missing_documents'])
+        self.assertIn('permis', u['missing_documents'])
+
+    def test_driver_cannot_access_documents(self):
+        self.client.force_authenticate(self.d1)
+        self.assertEqual(self.client.get('/api/driver-documents/').status_code, 403)
+        r = self.client.post('/api/driver-documents/', {'driver': self.d1.pk, 'kind': 'cni', 'file': _image()}, format='multipart')
+        self.assertEqual(r.status_code, 403)
+
+    def test_matricule_is_unique_and_uppercased(self):
+        self.client.force_authenticate(self.admin)
+        r = self.client.patch(f'/api/users/{self.d1.pk}/', {'matricule': 'dk-1234-a'}, format='json')
+        self.assertEqual(r.data['matricule'], 'DK-1234-A')
+        r = self.client.patch(f'/api/users/{self.d2.pk}/', {'matricule': 'DK-1234-A'}, format='json')
+        self.assertEqual(r.status_code, 400)

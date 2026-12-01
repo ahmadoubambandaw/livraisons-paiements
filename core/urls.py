@@ -6,6 +6,7 @@ from . import views
 
 router = DefaultRouter()
 router.register('users', views.UserViewSet)
+router.register('driver-documents', views.DriverDocumentViewSet)
 router.register('customers', views.CustomerViewSet)
 router.register('merchant-accounts', views.MerchantAccountViewSet)
 router.register('orders', views.OrderViewSet)

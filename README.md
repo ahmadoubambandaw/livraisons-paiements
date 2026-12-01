@@ -12,7 +12,7 @@ cp .env.example .env        # puis exporter les variables (SQLite par défaut sa
 python manage.py migrate
 python manage.py createsuperuser   # devient automatiquement administrateur
 python manage.py runserver
-python manage.py test              # 11 tests
+python manage.py test              # 14 tests
 ```
 
 ## API (Token : `Authorization: Token <clé>`)

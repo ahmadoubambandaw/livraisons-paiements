@@ -7,9 +7,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import services
-from .models import AuditLog, Customer, MerchantAccount, Order, Transaction, User
+from .models import AuditLog, Customer, DriverDocument, MerchantAccount, Order, Transaction, User
 from .permissions import IsAdminRole
-from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatusSerializer,
+from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatusSerializer, DriverDocumentSerializer,
                           DriverOrderSerializer, ManualMatchSerializer,
                           MerchantAccountAdminSerializer, MerchantAccountPublicSerializer,
                           OrderSerializer, PaymentClaimSerializer, TransactionImportSerializer,
@@ -24,7 +24,7 @@ class MeView(APIView):
 
 
 class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all().order_by('id')
+    queryset = User.objects.prefetch_related('documents').order_by('id')
     serializer_class = UserSerializer
     permission_classes = [IsAdminRole]
 
@@ -32,6 +32,29 @@ class UserViewSet(viewsets.ModelViewSet):
         instance.is_active = False
         instance.save(update_fields=['is_active'])
         services.audit(self.request.user, 'user.deactivated', instance)
+
+
+class DriverDocumentViewSet(viewsets.ModelViewSet):
+    """Pièces des livreurs : réservé à l'administrateur."""
+    queryset = DriverDocument.objects.all()
+    serializer_class = DriverDocumentSerializer
+    permission_classes = [IsAdminRole]
+    http_method_names = ['get', 'post', 'patch', 'delete']
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if v := self.request.query_params.get('driver'):
+            qs = qs.filter(driver=v)
+        return qs
+
+    def perform_create(self, serializer):
+        doc = serializer.save(uploaded_by=self.request.user)
+        services.audit(self.request.user, 'driver_document.added', doc.driver, kind=doc.kind)
+
+    def perform_destroy(self, instance):
+        services.audit(self.request.user, 'driver_document.deleted', instance.driver, kind=instance.kind)
+        instance.file.delete(save=False)
+        instance.delete()
 
 
 class CustomerViewSet(viewsets.ModelViewSet):

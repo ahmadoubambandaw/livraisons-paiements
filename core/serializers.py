@@ -1,15 +1,52 @@
 from rest_framework import serializers
 
-from .models import (AuditLog, Customer, DeliveryEvent, MerchantAccount, Order,
+from .models import (AuditLog, Customer, DeliveryEvent, DriverDocument, MerchantAccount, Order,
                      PaymentMatch, Transaction, User)
+
+
+MAX_DOC_SIZE = 8 * 1024 * 1024
+
+
+class DriverDocumentSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source='get_kind_display', read_only=True)
+
+    class Meta:
+        model = DriverDocument
+        fields = ['id', 'driver', 'kind', 'kind_label', 'number', 'expires_on', 'file', 'created_at']
+        read_only_fields = ['created_at']
+
+    def validate_file(self, f):
+        if f.size > MAX_DOC_SIZE:
+            raise serializers.ValidationError('Image trop lourde (8 Mo maximum).')
+        return f
+
+    def validate_driver(self, u):
+        if u.role != User.Role.DRIVER:
+            raise serializers.ValidationError("Les pièces ne concernent que les livreurs.")
+        return u
 
 
 class UserSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=False)
+    documents = DriverDocumentSerializer(many=True, read_only=True)
+    missing_documents = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'first_name', 'last_name', 'phone', 'role', 'is_active', 'password']
+        fields = ['id', 'username', 'first_name', 'last_name', 'phone', 'matricule', 'role', 'is_active',
+                  'password', 'documents', 'missing_documents']
+
+    def get_missing_documents(self, u):
+        if u.role != User.Role.DRIVER:
+            return []
+        have = {d.kind for d in u.documents.all()}
+        return [k for k in DriverDocument.REQUIRED if k not in have]
+
+    def validate_matricule(self, v):
+        v = v.strip().upper()
+        if v and User.objects.filter(matricule=v).exclude(pk=getattr(self.instance, 'pk', None)).exists():
+            raise serializers.ValidationError('Ce numéro de matricule est déjà attribué à un autre livreur.')
+        return v
 
     def create(self, data):
         pwd = data.pop('password', None)

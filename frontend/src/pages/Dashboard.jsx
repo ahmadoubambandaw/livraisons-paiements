@@ -1,10 +1,12 @@
-import { AlertTriangle, BellRing, UserX, PackageX, ArrowRightLeft } from 'lucide-react';
+import { AlertTriangle, BellRing, UserX, PackageX, ArrowRightLeft, FileWarning } from 'lucide-react';
+import { fileStatus } from './Team';
 import { useLoad, money, timeAgo, userName, Skeleton, ErrorNote, Rail, Badge } from '../ui';
 
 const ACTIONS = {
   'order.created': 'a créé la commande', 'order.updated': 'a modifié la commande', 'delivery.status': 'a mis à jour la livraison',
   'order.payment_claim_reported': 'signale un paiement client', 'transaction.recorded': 'a importé une transaction',
   'payment.matched.manual': 'a rapproché manuellement une transaction', 'payment.matched.auto': 'Rapprochement automatique d\'une transaction',
+  'driver_document.added': 'a ajouté une pièce au dossier de', 'driver_document.deleted': 'a retiré une pièce du dossier de',
   'merchant_account.updated': 'a modifié un compte marchand', 'user.deactivated': 'a désactivé un utilisateur',
 };
 export const describe = (l) => ACTIONS[l.action] || l.action;
@@ -25,6 +27,7 @@ export default function Dashboard({ go, me }) {
   const claims = (logs || []).filter((l) => l.action === 'order.payment_claim_reported')
     .filter((l) => orders.find((o) => String(o.id) === l.object_id && o.payment_status !== 'confirmed'));
   const deliveredUnpaid = orders.filter((o) => o.delivery_status === 'delivered' && o.payment_status !== 'confirmed');
+  const badFiles = (users || []).filter((u) => u.role === 'driver' && u.is_active && fileStatus(u)[0] !== 'ok');
   const live = orders.filter((o) => ['assigned', 'picked_up', 'on_the_way'].includes(o.delivery_status));
 
   const todo = [
@@ -32,6 +35,7 @@ export default function Dashboard({ go, me }) {
     [claims.length, BellRing, 'client(s) disent avoir payé', 'Vérifiez que la transaction est bien arrivée.', () => go('tx'), 'check'],
     [deliveredUnpaid.length, AlertTriangle, 'livrée(s) sans paiement confirmé', 'Marchandise remise, argent pas encore rapproché.', () => go('orders', { payment: 'pending' }), 'bad'],
     [noDriver.length, UserX, 'commande(s) sans livreur', 'Attribuez un livreur pour lancer la livraison.', () => go('orders', { delivery: 'created' }), 'wait'],
+    [badFiles.length, FileWarning, 'dossier(s) livreur incomplet(s)', 'Pièce manquante ou expirée : complétez le dossier.', () => go('team'), 'wait'],
     [failed.length, PackageX, 'livraison(s) en échec', 'Recontactez le client ou réattribuez.', () => go('orders', { delivery: 'failed' }), 'bad'],
   ].filter(([n]) => n > 0);
 
@@ -85,7 +89,7 @@ export default function Dashboard({ go, me }) {
         {!logs ? <Skeleton rows={3} /> : logs.length === 0 ? <p className="muted">Aucune activité pour le moment.</p> : (
           <ul className="feed">
             {logs.slice(0, 8).map((l) => (
-              <li key={l.id}><span className="feed-who">{l.user ? userName(byId[l.user]) : 'Système'}</span> {describe(l)} {l.object_type === 'Order' && `#${l.object_id}`}
+              <li key={l.id}><span className="feed-who">{l.user ? userName(byId[l.user]) : 'Système'}</span> {describe(l)} {l.object_type === 'Order' ? `#${l.object_id}` : l.object_type === 'User' ? userName(byId[l.object_id]) : ''}
                 <time>{timeAgo(l.created_at)}</time></li>
             ))}
           </ul>

@@ -10,7 +10,7 @@ export default function Journal() {
   const list = (logs || []).filter((l) => !who || String(l.user) === who);
   const extra = (l) => {
     const d = l.details || {};
-    return [d.status && LABELS[d.status], d.amount && `${Number(d.amount).toLocaleString('fr-FR')} F`, d.reference, d.order && `commande #${d.order}`, d.reason && `« ${d.reason} »`, d.note && `« ${d.note} »`].filter(Boolean).join(' · ');
+    return [d.status && LABELS[d.status], d.amount && `${Number(d.amount).toLocaleString('fr-FR')} F`, d.reference, d.order && `commande #${d.order}`, d.reason && `« ${d.reason} »`, d.note && `« ${d.note} »`, d.kind && ({ cni: "Carte d'identité", permis: 'Permis', carte_grise: 'Carte grise', assurance: 'Assurance', photo: "Photo d'identité" }[d.kind] || d.kind)].filter(Boolean).join(' · ');
   };
   return (
     <div className="page">
@@ -22,7 +22,7 @@ export default function Journal() {
           <thead><tr><th>Quand</th><th>Qui</th><th>Action</th><th>Détails</th></tr></thead>
           <tbody>{list.map((l) => (
             <tr key={l.id} className="static"><td>{dateTime(l.created_at)}</td><td>{l.user ? userName(byId[l.user]) : 'Système'}</td>
-              <td>{describe(l)} {l.object_type === 'Order' ? `#${l.object_id}` : ''}</td><td className="muted">{extra(l)}</td></tr>))}</tbody>
+              <td>{describe(l)} {l.object_type === 'Order' ? `#${l.object_id}` : l.object_type === 'User' ? userName(byId[l.object_id]) : ''}</td><td className="muted">{extra(l)}</td></tr>))}</tbody>
         </table></div>
       )}
     </div>

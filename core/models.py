@@ -10,6 +10,7 @@ class User(AbstractUser):
 
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.DRIVER)
     phone = models.CharField(max_length=30, blank=True)
+    matricule = models.CharField(max_length=30, blank=True)  # plaque du véhicule du livreur
 
     def save(self, *args, **kwargs):
         if self.is_superuser:
@@ -144,3 +145,27 @@ class AuditLog(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class DriverDocument(models.Model):
+    """Pièce du dossier d'un livreur (photo du document). Visible uniquement par l'administrateur."""
+    class Kind(models.TextChoices):
+        ID_CARD = 'cni', "Carte d'identité"
+        LICENSE = 'permis', 'Permis de conduire'
+        REGISTRATION = 'carte_grise', 'Carte grise'
+        INSURANCE = 'assurance', 'Assurance'
+        PHOTO = 'photo', "Photo d'identité"
+        OTHER = 'autre', 'Autre'
+
+    REQUIRED = [Kind.ID_CARD, Kind.LICENSE, Kind.REGISTRATION, Kind.PHOTO]
+
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='documents')
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    number = models.CharField(max_length=60, blank=True)
+    expires_on = models.DateField(null=True, blank=True)
+    file = models.ImageField(upload_to='documents/')
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['kind', '-created_at']
