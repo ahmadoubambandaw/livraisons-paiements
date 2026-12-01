@@ -13,3 +13,4 @@ frontend/dist/
 !.vscode/extensions.json
 captures/
 .venv/
+frontend/dist-demo/

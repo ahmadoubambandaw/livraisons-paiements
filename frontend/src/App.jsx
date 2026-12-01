@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck } from 'lucide-react';
-import { api, token } from './api';
+import { api, token, clearToken, DEMO } from './api';
 import { ToastProvider, Avatar, userName, useLoad } from './ui';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -24,9 +24,10 @@ const readHash = () => {
   return { page: page || 'dash', params };
 };
 function useRoute() {
-  const [r, setR] = useState(readHash);
-  useEffect(() => { const f = () => setR(readHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const [r, setR] = useState(DEMO ? { page: 'dash', params: {} } : readHash);
+  useEffect(() => { if (DEMO) return; const f = () => setR(readHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   const go = useCallback((page, params = {}) => {
+    if (DEMO) { setR({ page, params: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '' && v !== 'all')) }); return; }
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '' && v !== 'all')).toString();
     location.hash = page + (qs ? '?' + qs : '');
   }, []);
@@ -41,13 +42,14 @@ function Admin({ me, out }) {
   const badge = { tx: (txs || []).filter((t) => ['to_check', 'unidentified'].includes(t.status)).length };
   const P = { dash: Dashboard, orders: Orders, tx: Transactions, team: Team, acc: Accounts, log: Journal }[page] || Dashboard;
   useEffect(() => { document.title = (NAV.find(([k]) => k === page)?.[1] || 'Accueil') + ' · Livraisons'; window.scrollTo(0, 0); }, [page]);
+  useEffect(() => { if (DEMO) document.title = 'Livraisons · démo'; }, [page]);
   return (
     <div className="shell">
       <aside className="sidebar">
         <span className="brand"><Truck size={20} /> Livraisons</span>
         <nav aria-label="Navigation principale">
           {NAV.map(([k, label, Icon]) => (
-            <a key={k} href={'#' + k} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined}>
+            <a key={k} href={'#' + k} onClick={(e) => { e.preventDefault(); go(k); }} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined}>
               <Icon size={19} /><span>{label}</span>{badge[k] > 0 && <span className="nav-badge">{badge[k]}</span>}
             </a>
           ))}
@@ -65,10 +67,10 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const boot = useCallback(() => {
     if (!token()) return setReady(true);
-    api('/me/').then(setMe).catch(() => localStorage.removeItem('token')).finally(() => setReady(true));
+    api('/me/').then(setMe).catch(() => clearToken()).finally(() => setReady(true));
   }, []);
   useEffect(boot, [boot]);
-  const out = () => { localStorage.removeItem('token'); location.hash = ''; setMe(null); };
+  const out = () => { clearToken(); if (!DEMO) location.hash = ''; setMe(null); };
   if (!ready) return null;
   return (
     <ToastProvider>

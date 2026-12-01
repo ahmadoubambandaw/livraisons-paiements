@@ -1,13 +1,21 @@
+export const DEMO = !!import.meta.env.VITE_DEMO;
 const BASE = import.meta.env.VITE_API_URL || '/api';
-export const token = () => localStorage.getItem('token');
 
-export async function api(path, { method = 'GET', body } = {}) {
+/* Jeton de connexion : localStorage si disponible, sinon mémoire (navigation privée, démo). */
+let memToken = null;
+export const token = () => { if (DEMO) return memToken; try { return localStorage.getItem('token'); } catch { return memToken; } };
+export const setToken = (t) => { memToken = t; if (!DEMO) try { localStorage.setItem('token', t); } catch { /* mémoire seulement */ } };
+export const clearToken = () => { memToken = null; if (DEMO) import('./demo').then((m) => m.demoLogout()); else try { localStorage.removeItem('token'); } catch { /* rien */ } };
+
+export async function api(path, opts = {}) {
+  if (DEMO) return (await import('./demo')).demoApi(path, opts);
+  const { method = 'GET', body } = opts;
   const r = await fetch(BASE + path, {
     method,
     headers: { ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token() ? { Authorization: 'Token ' + token() } : {}) },
     body: body ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
   });
-  if (r.status === 401 && token()) { localStorage.removeItem('token'); location.reload(); }
+  if (r.status === 401 && token()) { clearToken(); location.reload(); }
   const data = r.status === 204 ? null : await r.json().catch(() => null);
   if (!r.ok) {
     const msg = data?.detail || (data && Object.entries(data).map(([k, v]) => `${k}: ${v}`).join(' · '));

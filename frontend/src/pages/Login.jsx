@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Truck } from 'lucide-react';
-import { api } from '../api';
+import { api, setToken, DEMO } from '../api';
 import { ErrorNote, Field } from '../ui';
 
 export default function Login({ onDone }) {
@@ -13,7 +13,7 @@ export default function Login({ onDone }) {
     setBusy(true); setErr('');
     try {
       const r = await api('/auth/login/', { method: 'POST', body: f });
-      localStorage.setItem('token', r.token);
+      setToken(r.token);
       onDone();
     } catch { setErr("Identifiant ou mot de passe incorrect. Vérifiez la saisie, ou demandez à l'administrateur de réinitialiser votre accès."); }
     finally { setBusy(false); }
@@ -27,6 +27,17 @@ export default function Login({ onDone }) {
       </section>
       <form className="login-form" onSubmit={submit}>
         <h2>Connexion</h2>
+        {DEMO && (
+          <div className="demo-box">
+            <b>Démo : choisissez un compte</b>
+            <div className="demo-accounts">
+              {[['admin', 'admin123', 'Administratrice'], ['moussa', 'livreur123', 'Livreur · Moussa'], ['fatou', 'livreur123', 'Livreuse · Fatou']].map(([u, p, l]) => (
+                <button type="button" key={u} className="btn ghost small" onClick={() => setF({ username: u, password: p })}>{l}</button>
+              ))}
+            </div>
+            <small>Données fictives, remises à zéro à chaque rechargement.</small>
+          </div>
+        )}
         <Field label="Identifiant">
           <input autoComplete="username" autoCapitalize="none" required value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
         </Field>

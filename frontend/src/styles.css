@@ -377,3 +377,7 @@ img.avatar.photo { object-fit: cover; }
   .accounts { grid-template-columns: 1fr; }
   .toasts { bottom: 84px; }
 }
+
+/* Démo */
+.demo-box { display: grid; gap: 8px; padding: 14px; border-radius: var(--r-m); background: var(--sand-soft); color: #5a4100; }
+.demo-accounts { display: flex; flex-wrap: wrap; gap: 6px; }
