@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoad, userName, dateTime, Skeleton, Empty, ErrorNote, LABELS } from '../ui';
+import { useLoad, userName, dateTime, Skeleton, Empty, ErrorNote, LABELS , PageHead } from '../ui';
 import { describe } from './Dashboard';
 
 export default function Journal() {
@@ -14,7 +14,7 @@ export default function Journal() {
   };
   return (
     <div className="page">
-      <div className="page-head"><div><h1>Journal</h1><p className="muted">Chaque action est enregistrée et ne peut pas être modifiée.</p></div></div>
+      <PageHead tag="Journal" title="Chaque action," accent="enregistrée et non modifiable" />
       <div className="toolbar"><select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Utilisateur"><option value="">Tout le monde</option>{(users || []).map((u) => <option key={u.id} value={u.id}>{userName(u)}</option>)}</select></div>
       <ErrorNote>{err}</ErrorNote>
       {!logs ? <Skeleton /> : list.length === 0 ? <Empty title="Aucune action enregistrée" /> : (

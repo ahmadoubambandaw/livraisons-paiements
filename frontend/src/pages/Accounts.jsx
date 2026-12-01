@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, QrCode, Upload } from 'lucide-react';
 import { api } from '../api';
-import { useLoad, useToast, Provider, Badge, Drawer, Field, Empty, Skeleton, ErrorNote } from '../ui';
+import { useLoad, useToast, Provider, Badge, Drawer, Field, Empty, Skeleton, ErrorNote , PageHead } from '../ui';
 
 function AccountForm({ account, open, onClose, done }) {
   const [f, setF] = useState({});
@@ -53,10 +53,9 @@ export default function Accounts() {
   const toggle = async (a) => { await api(`/merchant-accounts/${a.id}/`, { method: 'PATCH', body: { is_active: !a.is_active } }); toast(a.is_active ? 'Compte masqué aux livreurs' : 'Compte visible par les livreurs'); reload(); };
   return (
     <div className="page">
-      <div className="page-head">
-        <div><h1>Comptes marchands</h1><p className="muted">Les QR codes que les livreurs présentent aux clients.</p></div>
+      <PageHead tag="Comptes marchands" title="Vos QR codes," accent="payés directement à l'entreprise">
         <button className="btn primary" onClick={() => setEditing(null)}><Plus size={18} />Nouveau compte</button>
-      </div>
+      </PageHead>
       <ErrorNote>{err}</ErrorNote>
       {!accounts ? <Skeleton /> : accounts.length === 0 ? <Empty icon={QrCode} title="Aucun compte marchand" text="Ajoutez votre compte Wave ou Orange Money avec son QR code pour que les clients puissent payer." action={<button className="btn primary" onClick={() => setEditing(null)}>Nouveau compte</button>} /> : (
         <div className="accounts">

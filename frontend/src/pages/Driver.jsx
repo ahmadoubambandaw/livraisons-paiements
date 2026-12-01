@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw } from 'lucide-react';
+import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
-import { useLoad, useToast, money, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, Provider } from '../ui';
+import { useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS } from '../ui';
 
 const NEXT = { assigned: ['picked_up', "J'ai récupéré le colis"], picked_up: ['on_the_way', 'Je pars livrer'], on_the_way: ['delivered', 'Colis remis au client'] };
 
@@ -67,18 +67,24 @@ function StepSheet({ mode, order, onClose, done }) {
   );
 }
 
+const NEXT_HINT = { assigned: 'Passez récupérer le colis à la boutique', picked_up: 'Colis en main : partez livrer', on_the_way: 'Remettez le colis et faites payer par QR' };
+
 function Mission({ o, onSheet, step }) {
   const next = NEXT[o.delivery_status];
   const closed = ['delivered', 'failed'].includes(o.delivery_status);
+  const paid = o.payment_status === 'confirmed';
   return (
     <article className={'mission' + (closed ? ' closed' : '')}>
-      <div className="mission-top">
-        <div><span className="muted">#{o.id}</span><h3>{o.customer_name}</h3></div>
-        <div className="mission-pay"><b className="amount">{money(o.amount)}</b><Badge s={o.payment_status} /></div>
+      {!closed && <div className="mission-eta"><b>{next ? NEXT_HINT[o.delivery_status] : 'Mission en cours'}</b><span>#{o.id} · {LABELS[o.delivery_status]}</span></div>}
+      <div className="mission-client">
+        <Avatar u={{ first_name: o.customer_name }} size={44} />
+        <div><b>{o.customer_name}</b><span>{o.customer_address}</span></div>
       </div>
-      <Rail status={o.delivery_status} />
-      <p className="ico"><MapPin size={16} />{o.customer_address}</p>
-      <p className="muted small-text">{o.items_description}</p>
+      <div className={'mission-pay' + (paid ? ' ok' : '')}>
+        <span>{paid ? 'Payé par QR' : 'À faire payer par QR'}</span><b className="amount">{money(o.amount)}</b>
+      </div>
+      <p className="mission-items">{o.items_description}</p>
+      <Steps status={o.delivery_status} dark />
       {!closed && (<>
         <div className="mission-links">
           <a className="btn ghost" href={'tel:' + o.customer_phone}><Phone size={18} />Appeler</a>
@@ -86,7 +92,7 @@ function Mission({ o, onSheet, step }) {
         </div>
         {next && <button className="btn primary big" onClick={() => (next[0] === 'delivered' ? onSheet('delivered', o) : step(o, next[0]))}>{next[1]}</button>}
         <div className="mission-more">
-          {o.payment_status !== 'confirmed' && <button className="btn link" onClick={() => onSheet('claim', o)}><BellRing size={16} />Le client dit avoir payé</button>}
+          {!paid && <button className="btn link" onClick={() => onSheet('claim', o)}><BellRing size={16} />Le client dit avoir payé</button>}
           <button className="btn link danger-text" onClick={() => onSheet('failed', o)}><PackageX size={16} />Signaler un échec</button>
         </div>
       </>)}
@@ -112,17 +118,21 @@ export default function Driver({ me }) {
   return (
     <div className="driver">
       <div className="driver-head">
-        <div><h1>Bonjour {me.first_name || me.username}</h1>
-          <p>{live.length ? `${live.length} mission(s) en cours · ${money(toCollect)} à faire payer par QR` : 'Aucune mission en cours'}</p></div>
+        <div><Tag tone="dark">{tab === 'live' ? 'Mes missions' : 'Terminées'}</Tag>
+          <h1>Bonjour {me.first_name || me.username},<span className="accent">{live.length ? `${live.length} mission(s) en cours` : 'pas de mission en cours'}</span></h1>
+          {live.length > 0 && <p>{money(toCollect)} à faire payer par QR aujourd'hui</p>}</div>
         <button className="icon" onClick={reload} aria-label="Actualiser"><RefreshCw size={20} /></button>
       </div>
-      <Chips value={tab} onChange={setTab} options={[['live', 'En cours', live.length], ['done', 'Terminées', done.length]]} />
       <ErrorNote>{err}</ErrorNote>
       {!orders ? <Skeleton rows={3} /> : list.length === 0 ? (
         <Empty title={tab === 'live' ? 'Pas de mission pour le moment' : 'Aucune livraison terminée'} text={tab === 'live' ? "Les commandes que l'administrateur vous attribue apparaîtront ici." : ''} />
       ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} />)}
       <p className="rule">Vous n'encaissez jamais d'argent. Le client paie uniquement par QR code.</p>
-      <button className="qr-fab" onClick={() => setQr(true)}><QrCode size={22} />Montrer le QR code</button>
+      <nav className="driver-tabs" aria-label="Navigation livreur">
+        <button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}><Bike size={20} />En cours{live.length > 0 && <span className="nav-badge">{live.length}</span>}</button>
+        <button className="qr-tab" onClick={() => setQr(true)}><QrCode size={24} /><span>QR code</span></button>
+        <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}><CheckCircle2 size={20} />Terminées</button>
+      </nav>
       {qr && <QrScreen accounts={accounts} onClose={() => setQr(false)} />}
       <StepSheet mode={sheet?.mode} order={sheet?.order} onClose={() => setSheet(null)} done={reload} />
     </div>

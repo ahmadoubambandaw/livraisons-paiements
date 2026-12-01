@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, Search, Link2 } from 'lucide-react';
 import { api } from '../api';
-import { useLoad, useToast, money, dateTime, Badge, Provider, Chips, Drawer, Field, Empty, Skeleton, ErrorNote } from '../ui';
+import { useLoad, useToast, money, dateTime, Badge, Provider, Chips, Drawer, Field, Empty, Skeleton, ErrorNote , PageHead } from '../ui';
 
 const STATUS = [['all', 'Toutes'], ['to_check', 'À vérifier'], ['unidentified', 'Non identifiées'], ['matched', 'Rapprochées'], ['pending', 'En attente'], ['failed', 'Échouées'], ['refunded', 'Remboursées']];
 
@@ -108,10 +108,9 @@ export default function Transactions() {
   const toCheck = count('to_check') + count('unidentified');
   return (
     <div className="page">
-      <div className="page-head">
-        <div><h1>Transactions</h1><p className="muted">{toCheck ? `${toCheck} paiement(s) reçu(s) attendent un rapprochement` : 'Tous les paiements reçus sont rapprochés'}</p></div>
+      <PageHead tag="Transactions" title="Paiements reçus," accent={toCheck ? `${toCheck} à rapprocher` : 'tous rapprochés'}>
         <button className="btn primary" onClick={() => setImporting(true)}><Download size={18} />Importer une transaction</button>
-      </div>
+      </PageHead>
       <Chips value={status} onChange={setStatus} options={STATUS.map(([k, l]) => [k, l, count(k)]).filter(([k, , n]) => k === 'all' || n > 0 || k === 'to_check')} />
       <div className="toolbar"><label className="search"><Search size={16} /><input placeholder="Référence ou téléphone du payeur" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher" /></label></div>
       <ErrorNote>{err}</ErrorNote>

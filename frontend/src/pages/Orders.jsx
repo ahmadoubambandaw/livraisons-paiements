@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Phone, MapPin, Package } from 'lucide-react';
 import { api } from '../api';
-import { useLoad, useToast, money, dateTime, userName, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, LABELS } from '../ui';
+import { useLoad, useToast, money, dateTime, userName, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, LABELS, Avatar, Steps, PageHead } from '../ui';
 
 const DELIVERY = [['all', 'Toutes'], ['created', 'Sans livreur'], ['assigned', 'Attribuées'], ['picked_up', 'Récupérées'], ['on_the_way', 'En route'], ['delivered', 'Livrées'], ['failed', 'Échecs']];
 
@@ -53,50 +53,49 @@ function NewOrder({ open, onClose, drivers, customers, done }) {
   );
 }
 
-function OrderDetail({ order, onClose, drivers, byId, txs, done }) {
+function OrderDetail({ order, onClose, drivers, byId, txs, accounts, done }) {
   const toast = useToast();
   if (!order) return null;
   const c = order.customer_detail;
   const tx = (txs || []).find((t) => t.match?.order === order.id);
+  const acc = tx && (accounts || []).find((a) => a.id === tx.merchant_account);
   const assign = async (driver) => {
     await api(`/orders/${order.id}/`, { method: 'PATCH', body: { driver: driver || null } });
     toast(driver ? `Attribuée à ${userName(byId[driver])}` : 'Livreur retiré'); done();
   };
+  const fees = tx ? Number(tx.fees) : 0;
   return (
     <Drawer open onClose={onClose} title={`Commande #${order.id}`} wide>
       <div className="detail">
-        <div className="detail-amount"><b className="amount big">{money(order.amount)}</b><Badge s={order.payment_status} /></div>
-        <Rail status={order.delivery_status} />
-        {order.delivery_status === 'failed' && <p className="error-note">Livraison en échec.</p>}
-
-        <section><h3>Client</h3>
-          <p><b>{c.name}</b></p>
-          <p className="ico"><Phone size={16} /><a href={'tel:' + c.phone}>{c.phone}</a></p>
-          <p className="ico"><MapPin size={16} />{c.address}</p>
-          <p className="ico"><Package size={16} />{order.items_description}</p>
+        <section className="sheet">
+          <div className="sheet-head"><Badge s={order.delivery_status} /><Badge s={order.payment_status} /></div>
+          <div className="who">
+            <Avatar u={{ first_name: c.name }} size={46} />
+            <div><b>{c.name}</b><a href={'tel:' + c.phone}>{c.phone}</a></div>
+          </div>
+          <div className="spot"><span className="spot-ico"><MapPin size={20} /></span>
+            <div><b>Point de livraison</b><span>{c.address}</span></div></div>
+          <div className="note"><Package size={15} />{order.items_description}</div>
+          <dl className="bill">
+            <div><dt>Montant de la commande</dt><dd>{money(order.amount)}</dd></div>
+            {tx && <div><dt>Frais {acc ? (acc.provider === 'wave' ? 'Wave' : 'Orange Money') : 'prestataire'}</dt><dd className="neg">− {money(fees)}</dd></div>}
+            <div className="total"><dt>{tx ? 'Net encaissé' : 'À encaisser par QR'}</dt><dd>{money(Number(order.amount) - fees)}</dd></div>
+          </dl>
+          {tx ? <p className="paid">{acc ? (acc.provider === 'wave' ? 'Wave' : 'Orange Money') : 'Paiement'} · reçu le {dateTime(tx.received_at)} · réf. {tx.provider_reference}{tx.match.mode === 'manual' ? ` · rapprochement manuel : ${tx.match.reason}` : ''}</p>
+            : <p className="unpaid">Aucun paiement rapproché pour l'instant. La commande passera en « Payée » dès qu'une transaction correspondante sera importée.</p>}
         </section>
 
-        <section><h3>Livreur</h3>
+        <section className="sheet">
+          <h3>Livreur</h3>
           <select value={order.driver || ''} onChange={(e) => assign(e.target.value)} disabled={order.delivery_status === 'delivered'}>
             <option value="">Aucun livreur</option>
-            {drivers.map((u) => <option key={u.id} value={u.id}>{userName(u)}</option>)}
+            {drivers.map((u) => <option key={u.id} value={u.id}>{userName(u)}{u.matricule ? ` · ${u.matricule}` : ''}</option>)}
           </select>
         </section>
 
-        <section><h3>Paiement</h3>
-          {tx ? <p>Transaction <b>{tx.provider_reference}</b> de {money(tx.amount)} reçue le {dateTime(tx.received_at)}, rapprochée {tx.match.mode === 'auto' ? 'automatiquement' : `manuellement (motif : ${tx.match.reason})`}.</p>
-            : <p className="muted">Aucune transaction rapprochée. Le paiement sera confirmé dès qu'une transaction Wave ou Orange Money correspondante sera importée.</p>}
-        </section>
-
-        <section><h3>Historique</h3>
-          <ol className="timeline">
-            <li><b>Créée</b><time>{dateTime(order.created_at)}</time></li>
-            {order.events.map((e) => (
-              <li key={e.id} className={e.status === 'failed' ? 'bad' : ''}><b>{LABELS[e.status]}</b> par {userName(byId[e.author])}
-                <time>{dateTime(e.created_at)}</time>{e.note && <q>{e.note}</q>}
-                {e.proof && <a href={e.proof} target="_blank" rel="noreferrer"><img className="proof" src={e.proof} alt="Preuve de livraison" /></a>}</li>
-            ))}
-          </ol>
+        <section className="sheet">
+          <h3>Suivi de la course</h3>
+          <Steps status={order.delivery_status} events={order.events} createdAt={order.created_at} byId={byId} />
         </section>
       </div>
     </Drawer>
@@ -108,6 +107,7 @@ export default function Orders({ params = {}, setParams }) {
   const [users] = useLoad('/users/');
   const [customers, reloadCustomers] = useLoad('/customers/');
   const [txs] = useLoad('/transactions/');
+  const [accounts] = useLoad('/merchant-accounts/');
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState('');
   const delivery = params.delivery || 'all';
@@ -127,10 +127,9 @@ export default function Orders({ params = {}, setParams }) {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div><h1>Commandes</h1><p className="muted">{orders ? `${orders.length} commande(s)` : ''}</p></div>
+      <PageHead tag="Commandes" title="Chaque commande," accent="du comptoir à la porte">
         <button className="btn primary" onClick={() => setCreating(true)}><Plus size={18} />Nouvelle commande</button>
-      </div>
+      </PageHead>
       <Chips value={delivery} onChange={(v) => setParams({ ...params, delivery: v })} options={DELIVERY.map(([k, l]) => [k, l, counts[k]])} />
       <div className="toolbar">
         <label className="search"><Search size={16} /><input placeholder="Rechercher un client, un téléphone, un n°" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher" /></label>
@@ -165,7 +164,7 @@ export default function Orders({ params = {}, setParams }) {
         </div>
       )}
       <NewOrder open={creating} onClose={() => setCreating(false)} drivers={drivers} customers={customers} done={refresh} />
-      <OrderDetail order={open} onClose={() => setParams({ ...params, open: undefined })} drivers={drivers} byId={byId} txs={txs} done={reload} />
+      <OrderDetail order={open} onClose={() => setParams({ ...params, open: undefined })} drivers={drivers} byId={byId} txs={txs} accounts={accounts} done={reload} />
     </div>
   );
 }

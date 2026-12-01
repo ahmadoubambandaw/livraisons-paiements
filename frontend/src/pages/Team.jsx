@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Phone, Camera, FileCheck2, Bike } from 'lucide-react';
 import { api } from '../api';
-import { useLoad, useToast, userName, Avatar, Badge, Drawer, Field, Empty, Skeleton, ErrorNote, Confirm } from '../ui';
+import { useLoad, useToast, userName, Avatar, Badge, Drawer, Field, Empty, Skeleton, ErrorNote, Confirm , PageHead } from '../ui';
 
 /* Pièces du dossier livreur. required : exigée à l'inscription. num / exp : champs affichés. */
 export const DOCS = [
@@ -148,10 +148,9 @@ export default function Team() {
   const incomplete = drivers.filter((u) => u.is_active && fileStatus(u)[0] !== 'ok').length;
   return (
     <div className="page">
-      <div className="page-head">
-        <div><h1>Livreurs</h1><p className="muted">{drivers.filter((u) => u.is_active).length} actif(s){incomplete ? ` · ${incomplete} dossier(s) à compléter` : ''}</p></div>
+      <PageHead tag="Livreurs" title={`${drivers.filter((u) => u.is_active).length} livreur(s) actif(s),`} accent={incomplete ? `${incomplete} dossier(s) à compléter` : 'dossiers complets'}>
         <button className="btn primary" onClick={() => setEditing(null)}><Plus size={18} />Inscrire un livreur</button>
-      </div>
+      </PageHead>
       <ErrorNote>{err}</ErrorNote>
       {!users ? <Skeleton /> : drivers.length === 0 ? <Empty title="Aucun livreur" text="Inscrivez vos livreurs avec leurs pièces pour leur attribuer des commandes." action={<button className="btn primary" onClick={() => setEditing(null)}>Inscrire un livreur</button>} /> : (
         <ul className="people">

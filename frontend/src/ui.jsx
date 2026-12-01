@@ -133,3 +133,46 @@ export function Rail({ status, compact }) {
     </ol>
   );
 }
+
+/* ---------- Style « app de livraison » ---------- */
+export const Tag = ({ children, tone }) => <span className={'tag' + (tone ? ' ' + tone : '')}>{children}</span>;
+
+/* Titre en deux lignes : la seconde en couleur de marque */
+export const PageHead = ({ tag, title, accent, children }) => (
+  <div className="page-head">
+    <div>{tag && <Tag>{tag}</Tag>}<h1>{title}{accent && <span className="accent">{accent}</span>}</h1></div>
+    {children && <div className="page-actions">{children}</div>}
+  </div>
+);
+
+export const STEP_HINT = {
+  created: 'Commande enregistrée, en attente de livreur',
+  assigned: 'Le livreur a reçu la mission',
+  picked_up: 'Colis récupéré à la boutique',
+  on_the_way: 'Le livreur roule vers le client',
+  delivered: 'Colis remis au client',
+};
+const hhmm = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/* Jalons verticaux : pastille pleine = franchi, contour = à venir */
+export function Steps({ status, events = [], createdAt, byId = {}, dark }) {
+  const failed = status === 'failed';
+  const at = (s) => [...events].reverse().find((e) => e.status === s);
+  const reached = failed ? FLOW.filter((s) => s === 'created' || at(s)) : FLOW.slice(0, (status === 'delivered' ? FLOW.length : FLOW.indexOf(status) + 1));
+  const rows = FLOW.map((s) => ({ s, ev: at(s), done: reached.includes(s), now: !failed && s === status }));
+  const fail = failed && at('failed');
+  return (
+    <ol className={'steps' + (dark ? ' dark' : '')}>
+      {rows.map(({ s, ev, done, now }) => (
+        <li key={s} className={(done ? 'done' : '') + (now ? ' now' : '')}>
+          <span className="pin" aria-hidden="true" />
+          <div><b>{LABELS[s]}</b>{(ev || (s === 'created' && createdAt)) && <time>{hhmm(ev ? ev.created_at : createdAt)}</time>}
+            <small>{ev?.note ? `« ${ev.note} »` : STEP_HINT[s]}{ev?.author && byId[ev.author] ? ` · ${userName(byId[ev.author])}` : ''}</small>
+            {ev?.proof && <a href={ev.proof} target="_blank" rel="noreferrer"><img className="proof" src={ev.proof} alt="Preuve de livraison" /></a>}
+          </div>
+        </li>
+      ))}
+      {fail && <li className="done bad"><span className="pin" aria-hidden="true" /><div><b>Échec de livraison</b><time>{hhmm(fail.created_at)}</time><small>{fail.note || 'Le livreur a signalé un échec'}</small></div></li>}
+    </ol>
+  );
+}

@@ -1,6 +1,6 @@
 import { AlertTriangle, BellRing, UserX, PackageX, ArrowRightLeft, FileWarning } from 'lucide-react';
 import { fileStatus } from './Team';
-import { useLoad, money, timeAgo, userName, Skeleton, ErrorNote, Rail, Badge } from '../ui';
+import { useLoad, money, timeAgo, userName, Skeleton, ErrorNote, Rail, Badge, PageHead } from '../ui';
 
 const ACTIONS = {
   'order.created': 'a créé la commande', 'order.updated': 'a modifié la commande', 'delivery.status': 'a mis à jour la livraison',
@@ -40,19 +40,22 @@ export default function Dashboard({ go, me }) {
   ].filter(([n]) => n > 0);
 
   const h = new Date().getHours();
+  const stats = [
+    ['Encaissé et rapproché', money(d.confirmed_total), `${txs.filter((t) => t.status === 'matched').length} paiement(s) Wave / Orange Money`, 'main'],
+    ['En attente de paiement', money(d.pending_total), `${orders.filter((o) => o.payment_status !== 'confirmed').length} commande(s) non payée(s)`],
+    ['Frais prestataires', money(d.fees), 'Prélevés sur les paiements reçus'],
+    ['Net estimé', money(d.net_estimated), 'Encaissé − frais − remboursements', 'net'],
+  ];
   return (
     <div className="page">
-      <div className="page-head">
-        <div><h1>{h < 18 ? 'Bonjour' : 'Bonsoir'} {me.first_name || me.username}</h1>
-          <p className="muted">{new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} · {d.orders_today} commande(s) aujourd'hui</p></div>
-      </div>
+      <PageHead tag={new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+        title={`${h < 18 ? 'Bonjour' : 'Bonsoir'} ${me.first_name || me.username},`}
+        accent={live.length ? `${live.length} livraison(s) en cours` : 'aucune livraison en cours'} />
 
-      <section className="ledger" aria-label="Encaissements">
-        <div className="ledger-main"><span>Encaissé et rapproché</span><b>{money(d.confirmed_total)}</b></div>
-        <div><span>En attente de paiement</span><b>{money(d.pending_total)}</b></div>
-        <div><span>Frais prestataires</span><b>− {money(d.fees)}</b></div>
-        <div><span>Remboursements</span><b>− {money(d.refunds)}</b></div>
-        <div className="ledger-net"><span>Net estimé</span><b>{money(d.net_estimated)}</b></div>
+      <section className="stats" aria-label="Encaissements">
+        {stats.map(([label, value, hint, kind]) => (
+          <div key={label} className={'stat' + (kind ? ' ' + kind : '')}><b>{value}</b><span>{label}</span><small>{hint}</small></div>
+        ))}
       </section>
 
       <div className="split">
@@ -62,14 +65,14 @@ export default function Dashboard({ go, me }) {
             <ul className="todo">
               {todo.map(([n, Icon, label, hint, onClick, tone]) => (
                 <li key={label}><button className={'todo-item t-' + tone} onClick={onClick}>
-                  <Icon size={20} /><span><b>{n} {label}</b><small>{hint}</small></span></button></li>
+                  <span className="ico-badge"><Icon size={19} /></span><span><b>{n} {label}</b><small>{hint}</small></span></button></li>
               ))}
             </ul>
           )}
         </section>
 
         <section className="panel">
-          <h2>En livraison maintenant <span className="muted">{live.length}</span></h2>
+          <h2>En livraison maintenant</h2>
           {live.length === 0 ? <p className="muted">Aucune livraison en cours.</p> : (
             <ul className="live">
               {live.slice(0, 6).map((o) => (

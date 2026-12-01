@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Truck } from 'lucide-react';
 import { api, setToken, DEMO } from '../api';
-import { ErrorNote, Field } from '../ui';
+import { ErrorNote, Field, Tag } from '../ui';
 
 export default function Login({ onDone }) {
   const [f, setF] = useState({ username: '', password: '' });
@@ -22,11 +22,19 @@ export default function Login({ onDone }) {
     <div className="login">
       <section className="login-side">
         <span className="brand"><Truck size={22} /> Livraisons</span>
-        <h1>Chaque livraison,<br />chaque franc, au même endroit.</h1>
-        <p>Le client paie par QR code Wave ou Orange Money directement à l'entreprise. Le livreur n'encaisse jamais, et chaque paiement est rapproché d'une commande.</p>
+        <div className="login-copy">
+          <Tag tone="glow">Livraisons · paiements Wave et Orange Money</Tag>
+          <h1>Chaque livraison suivie,<span className="accent">chaque franc rapproché</span></h1>
+          <p>Le client paie par QR code directement à l'entreprise. Le livreur n'encaisse jamais, et chaque paiement reçu est associé à sa commande.</p>
+        </div>
+        <div className="login-facts">
+          <div><b>0 F</b><span>en espèces chez le livreur</span></div>
+          <div><b>5</b><span>étapes suivies par course</span></div>
+          <div><b>2</b><span>moyens de paiement QR</span></div>
+        </div>
       </section>
       <form className="login-form" onSubmit={submit}>
-        <h2>Connexion</h2>
+        <div><h2>Connexion</h2><p className="muted">Administrateur ou livreur, utilisez l'identifiant qui vous a été remis.</p></div>
         {DEMO && (
           <div className="demo-box">
             <b>Démo : choisissez un compte</b>
