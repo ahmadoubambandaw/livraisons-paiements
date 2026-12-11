@@ -10,7 +10,7 @@ services:
     plan: free
     buildCommand: ./build.sh
     startCommand: gunicorn config.wsgi:application
-    healthCheckPath: /api/auth/login/
+    healthCheckPath: /admin/login/
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.3
