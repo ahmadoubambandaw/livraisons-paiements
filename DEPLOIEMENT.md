@@ -17,7 +17,7 @@ Créez un compte sur cloudinary.com et copiez la valeur `CLOUDINARY_URL` (Dashbo
 4. Vérifiez : `https://<service>.onrender.com/admin/`
 
 ## 4. Frontend sur Netlify
-1. Add new site → Import from Git → même dépôt, **Base directory : `frontend`** (le `netlify.toml` fait le reste).
+1. Add new site → Import from Git → même dépôt. Le `netlify.toml` à la racine définit `frontend` comme répertoire de base et publie `frontend/dist`.
 2. Variable d'environnement : `VITE_API_URL=https://<service>.onrender.com/api`
 3. Copiez l'URL Netlify dans `CORS_ORIGINS` côté Render, puis redéployez le backend.
 
