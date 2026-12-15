@@ -10,16 +10,23 @@ export const clearToken = () => { memToken = null; if (DEMO) import('./demo').th
 export async function api(path, opts = {}) {
   if (DEMO) return (await import('./demo')).demoApi(path, opts);
   const { method = 'GET', body } = opts;
-  const r = await fetch(BASE + path, {
-    method,
-    headers: { ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token() ? { Authorization: 'Token ' + token() } : {}) },
-    body: body ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(BASE + path, {
+      method,
+      headers: { ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token() ? { Authorization: 'Token ' + token() } : {}) },
+      body: body ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
+    });
+  } catch {
+    throw new Error('Serveur injoignable. Vérifiez votre connexion internet, puis réessayez dans une minute.');
+  }
   if (r.status === 401 && token()) { clearToken(); location.reload(); }
   const data = r.status === 204 ? null : await r.json().catch(() => null);
   if (!r.ok) {
     const msg = data?.detail || (data && Object.entries(data).map(([k, v]) => `${k}: ${v}`).join(' · '));
-    throw new Error(msg || r.statusText);
+    if (msg) throw new Error(msg);
+    if (r.status >= 500) throw new Error(`Le serveur redémarre ou rencontre un problème (erreur ${r.status}). Réessayez dans une minute.`);
+    throw new Error(r.statusText || `Erreur ${r.status}`);
   }
   return data;
 }
