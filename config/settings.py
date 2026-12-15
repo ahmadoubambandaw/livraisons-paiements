@@ -145,7 +145,24 @@ CORS_ALLOWED_ORIGINS = [o for o in os.environ.get('CORS_ORIGINS', 'http://localh
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.TokenAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'DEFAULT_THROTTLE_RATES': {
+        'public_tracking': '20/hour',
+        'public_tracking_live': '90/hour',
+        'public_registration': '5/hour',
+        'public_order': '5/hour',
+        'driver_location': '180/hour',
+        'driver_offers': '600/hour',
+        'driver_offer_response': '120/hour',
+        'assistant_chat': '20/hour',
+        'assistant_action': '30/hour',
+    },
 }
+GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash')
+TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
+TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '')
+TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
+PUBLIC_APP_URL = os.environ.get('PUBLIC_APP_URL', '')
 
 # ---- Production ----
 import dj_database_url

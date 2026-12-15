@@ -1,21 +1,663 @@
+from django.db import transaction as db_transaction
 from django.db.models import Sum
+from django.core import signing
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import services
-from .models import AuditLog, Customer, DriverDocument, MerchantAccount, Order, Transaction, User
+from . import assistant, dispatch, services
+from .dispatch import process_dispatch
+from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryOffer,
+                     DeliveryZone, DriverDocument, MerchantAccount, Order, PickupLocation,
+                     Transaction, User)
+from .notifications import (NotificationDeliveryError, notify_overdue_pickup,
+                            notify_overdue_pickups, retry_customer_notification)
 from .permissions import IsAdminRole
 from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatusSerializer, DriverDocumentSerializer,
                           DriverOrderSerializer, ManualMatchSerializer,
                           MerchantAccountAdminSerializer, MerchantAccountPublicSerializer,
-                          OrderSerializer, PaymentClaimSerializer, TransactionImportSerializer,
-                          TransactionSerializer, UserSerializer)
+                          AccountRegistrationSerializer, OrderSerializer, PaymentClaimSerializer, PublicTrackingSerializer, TransactionImportSerializer,
+                          TransactionSerializer, UserSerializer, AssistantActionSerializer,
+                          AssistantChatSerializer, AssistantCreateOrderSerializer, AssistantDeliveryStatusSerializer,
+                          AssistantMatchPaymentSerializer, DriverAvailabilitySerializer,
+                          DriverOfferResponseSerializer, DeliveryZoneSerializer, OrderReleaseSerializer,
+                          PickupLocationSerializer,
+                          PublicFeedbackSerializer, PublicOrderCancelSerializer, PublicOrderSerializer,
+                          CustomerFeedbackSerializer, PublicTrackingLiveSerializer,
+                          CustomerNotificationRetrySerializer, CustomerNotificationSerializer)
 
 T, O = Transaction.Status, Order.PaymentStatus
+
+
+def _verified_public_order(values):
+    order = Order.objects.select_related('customer', 'driver').prefetch_related(
+        'events', 'feedbacks',
+    ).filter(pk=values['order_id']).first()
+    phone = ''.join(ch for ch in values['phone'] if ch.isdigit())
+    actual_phone = ''.join(ch for ch in (order.customer.phone if order else '') if ch.isdigit())
+    if not order or not phone or phone != actual_phone:
+        return None
+    return order
+
+
+def _public_tracking_data(order):
+    driver_is_live = bool(
+        order.driver
+        and order.delivery_status in dispatch.ACTIVE_STATUSES
+        and dispatch.driver_is_live(order.driver)
+    )
+    assigned_at = dispatch.pickup_assigned_at(order)
+    actual_phone = ''.join(ch for ch in order.customer.phone if ch.isdigit())
+    return {
+        'id': order.id,
+        'items_description': order.items_description,
+        'items_photo': order.items_photo.url if order.items_photo else None,
+        'delivery_status': order.delivery_status,
+        'payment_status': order.payment_status,
+        'created_at': order.created_at,
+        'can_cancel': order.delivery_status in (
+            Order.DeliveryStatus.CREATED,
+            Order.DeliveryStatus.ASSIGNED,
+        ),
+        'pickup_latitude': order.pickup_latitude,
+        'pickup_longitude': order.pickup_longitude,
+        'dropoff_latitude': order.dropoff_latitude,
+        'dropoff_longitude': order.dropoff_longitude,
+        'driver_latitude': order.driver.latitude if driver_is_live else None,
+        'driver_longitude': order.driver.longitude if driver_is_live else None,
+        'driver_location_updated_at': order.driver.location_updated_at if driver_is_live else None,
+        'driver_name': order.driver.get_full_name() if order.driver and order.delivery_status in dispatch.ACTIVE_STATUSES else '',
+        'driver_phone': order.driver.phone if order.driver and order.delivery_status in dispatch.ACTIVE_STATUSES else '',
+        'pickup_assigned_at': assigned_at,
+        'feedbacks': CustomerFeedbackSerializer(order.feedbacks.all(), many=True).data,
+        'events': [
+            {
+                'status': event.status,
+                'note': event.note,
+                'proof': event.proof.url if event.proof else None,
+                'created_at': event.created_at,
+            }
+            for event in order.events.order_by('created_at')
+        ],
+        'live_token': signing.dumps(
+            {'order_id': order.pk, 'phone': actual_phone},
+            salt='public-tracking-live',
+        ),
+    }
+
+
+class AccountRegistrationView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_registration'
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def post(self, request):
+        serializer = AccountRegistrationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response({'detail': 'Demande envoyée. Votre compte sera accessible après validation par l’administration.',
+                         'username': user.username}, status=status.HTTP_201_CREATED)
+
+
+class PublicTrackingView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_tracking'
+
+    def post(self, request):
+        serializer = PublicTrackingSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        order = _verified_public_order(serializer.validated_data)
+        if not order:
+            return Response({'detail': 'Commande introuvable. Vérifiez le numéro et le téléphone.'}, status=status.HTTP_404_NOT_FOUND)
+        notify_overdue_pickup(order)
+        return Response(_public_tracking_data(order))
+
+
+class PublicTrackingLiveView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_tracking_live'
+
+    def post(self, request):
+        serializer = PublicTrackingLiveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            values = signing.loads(
+                serializer.validated_data['token'],
+                salt='public-tracking-live',
+                max_age=24 * 60 * 60,
+            )
+        except signing.BadSignature:
+            return Response({'detail': 'Session de suivi expirée. Vérifiez à nouveau votre commande.'},
+                            status=status.HTTP_401_UNAUTHORIZED)
+        order = _verified_public_order(values)
+        if not order:
+            return Response({'detail': 'Commande introuvable. Vérifiez à nouveau vos informations.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        notify_overdue_pickup(order)
+        return Response(_public_tracking_data(order))
+
+
+class PublicOrderCancelView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_tracking'
+
+    def post(self, request):
+        serializer = PublicOrderCancelSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        order = _verified_public_order(values)
+        if not order:
+            return Response({'detail': 'Commande introuvable. Vérifiez le numéro et le téléphone.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        try:
+            services.cancel_order(order, None, values['reason'])
+        except services.OrderActionError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
+        process_dispatch()
+        return Response({'detail': 'Commande annulée.'})
+
+
+class PublicOrderFeedbackView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_tracking'
+
+    def post(self, request):
+        serializer = PublicFeedbackSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        order = _verified_public_order(values)
+        if not order:
+            return Response({'detail': 'Commande introuvable. Vérifiez le numéro et le téléphone.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        feedback = CustomerFeedback.objects.create(
+            order=order,
+            category=values['category'],
+            message=values.get('message', ''),
+        )
+        services.audit(
+            None,
+            'customer.feedback.submitted',
+            order,
+            category=feedback.category,
+            message=feedback.message,
+        )
+        return Response({
+            'detail': 'Votre retour a été transmis à l’administration.',
+            'feedback': CustomerFeedbackSerializer(feedback).data,
+        }, status=status.HTTP_201_CREATED)
+
+
+class PublicOrderView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_order'
+
+    def post(self, request):
+        serializer = PublicOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        with db_transaction.atomic():
+            customer = Customer.objects.create(
+                name=values['customer_name'],
+                phone=values['customer_phone'],
+                address=values['customer_address'],
+            )
+            order = services.create_priced_order(
+                customer=customer,
+                items_description=values.get('items_description', ''),
+                items_photo=values.get('items_photo', ''),
+                delivery_zone=values['delivery_zone'],
+                pickup_name=values['pickup_name'],
+                pickup_phone=values['pickup_phone'],
+                pickup_address=values['pickup_address'],
+                pickup_latitude=values['pickup_latitude'],
+                pickup_longitude=values['pickup_longitude'],
+                dropoff_latitude=values.get('dropoff_latitude'),
+                dropoff_longitude=values.get('dropoff_longitude'),
+            )
+            services.audit(None, 'order.created.public', order, amount=str(order.amount),
+                           delivery_zone=order.delivery_zone.name,
+                           delivery_fee=str(order.delivery_fee))
+        process_dispatch()
+        sms_status = order.notifications.filter(
+            event_status=Order.DeliveryStatus.CREATED
+        ).values_list('status', flat=True).first()
+        return Response({
+            'id': order.pk,
+            'delivery_zone': order.delivery_zone.name,
+            'delivery_fee': order.delivery_fee,
+            'amount': order.amount,
+            'delivery_status': order.delivery_status,
+            'sms_status': sms_status,
+            'detail': "Commande enregistrée. L'affectation d'un livreur démarre automatiquement.",
+        }, status=status.HTTP_201_CREATED)
+
+
+class DeliveryZoneViewSet(viewsets.ModelViewSet):
+    queryset = DeliveryZone.objects.all()
+    serializer_class = DeliveryZoneSerializer
+    http_method_names = ['get', 'post', 'put', 'patch', 'head', 'options']
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [AllowAny()]
+        return [IsAdminRole()]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if not getattr(self.request.user, 'is_admin_role', False):
+            return queryset.filter(is_active=True)
+        return queryset
+
+    def perform_create(self, serializer):
+        zone = serializer.save()
+        services.audit(self.request.user, 'delivery_zone.created', zone, fee=str(zone.fee))
+
+    def perform_update(self, serializer):
+        zone = serializer.save()
+        services.audit(self.request.user, 'delivery_zone.updated', zone, fee=str(zone.fee))
+
+
+class PickupLocationView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        location = PickupLocation.objects.filter(pk=1).first()
+        if location:
+            data = PickupLocationSerializer(location).data
+            data['configured'] = True
+            return Response(data)
+        return Response({
+            'id': None,
+            'name': '',
+            'phone': '',
+            'address': '',
+            'latitude': None,
+            'longitude': None,
+            'configured': False,
+        })
+
+    def put(self, request):
+        location = PickupLocation.objects.filter(pk=1).first()
+        created = location is None
+        serializer = PickupLocationSerializer(instance=location, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        location = serializer.save(updated_by=request.user)
+        services.audit(
+            request.user,
+            'pickup_location.created' if created else 'pickup_location.updated',
+            location,
+        )
+        data = PickupLocationSerializer(location).data
+        data['configured'] = True
+        return Response(data)
+
+
+class DriverAvailabilityView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'driver_location'
+
+    def post(self, request):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        serializer = DriverAvailabilitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        driver = request.user
+        driver.is_available = values['available']
+        driver.latitude = values.get('latitude') if driver.is_available else None
+        driver.longitude = values.get('longitude') if driver.is_available else None
+        driver.location_updated_at = timezone.now() if driver.is_available else None
+        driver.save(update_fields=['is_available', 'latitude', 'longitude', 'location_updated_at'])
+        process_dispatch()
+        return Response({'available': driver.is_available})
+
+
+class DriverOffersView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'driver_offers'
+
+    def get(self, request):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        process_dispatch()
+        offers = DeliveryOffer.objects.filter(
+            driver=request.user,
+            status=DeliveryOffer.Status.OFFERED,
+            expires_at__gt=timezone.now(),
+        ).select_related('order__customer').order_by('offered_at')
+        return Response([{
+            'id': offer.pk,
+            'expires_at': offer.expires_at,
+            'order': {
+                'id': offer.order_id,
+                'amount': offer.order.amount,
+                'items_description': offer.order.items_description,
+                'items_photo': offer.order.items_photo.url if offer.order.items_photo else None,
+                'pickup_name': offer.order.pickup_name,
+                'pickup_phone': offer.order.pickup_phone,
+                'pickup_address': offer.order.pickup_address,
+                'pickup_latitude': offer.order.pickup_latitude,
+                'pickup_longitude': offer.order.pickup_longitude,
+                'customer_name': offer.order.customer.name,
+                'customer_phone': offer.order.customer.phone,
+                'customer_address': offer.order.customer.address,
+                'dropoff_latitude': offer.order.dropoff_latitude,
+                'dropoff_longitude': offer.order.dropoff_longitude,
+            },
+        } for offer in offers])
+
+
+class DriverOpenOrdersView(APIView):
+    """Liste des colis libres : le livreur disponible voit les commandes en attente et peut en prendre une."""
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'driver_offers'
+
+    def get(self, request):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        process_dispatch()
+        driver = request.user
+        driver.refresh_from_db()
+        if not dispatch.driver_is_live(driver):
+            return Response({'available': False, 'busy': False, 'orders': []})
+        if driver.missions.filter(delivery_status__in=dispatch.ACTIVE_STATUSES).exists():
+            return Response({'available': True, 'busy': True, 'orders': []})
+        orders = sorted(
+            dispatch.open_orders().select_related('customer', 'delivery_zone')[:100],
+            key=lambda order: dispatch.distance_to(driver, order),
+        )[:30]
+        # Le nom et le téléphone du destinataire ne sont donnés qu'au livreur qui prend la course.
+        return Response({'available': True, 'busy': False, 'orders': [{
+            'id': order.pk,
+            'amount': order.amount,
+            'delivery_zone': order.delivery_zone.name if order.delivery_zone else '',
+            'items_description': order.items_description,
+            'items_photo': order.items_photo.url if order.items_photo else None,
+            'pickup_name': order.pickup_name,
+            'pickup_address': order.pickup_address,
+            'customer_address': order.customer.address,
+            'distance_km': round(dispatch.distance_to(driver, order), 1),
+            'created_at': order.created_at,
+        } for order in orders]})
+
+
+class DriverTakeOrderView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'driver_offer_response'
+
+    def post(self, request, pk):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        try:
+            order = dispatch.take_order(request.user, pk)
+        except dispatch.TakeError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
+        process_dispatch()
+        return Response({'detail': f'Course #{order.pk} prise. Passez récupérer le colis.', 'order_id': order.pk})
+
+
+class DriverOfferResponseView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'driver_offer_response'
+
+    def post(self, request, pk):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        serializer = DriverOfferResponseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        now = timezone.now()
+        with db_transaction.atomic():
+            offer = DeliveryOffer.objects.select_for_update().filter(
+                pk=pk, driver=request.user
+            ).first()
+            if not offer:
+                return Response({'detail': 'Proposition introuvable.'}, status=status.HTTP_404_NOT_FOUND)
+            if offer.status != DeliveryOffer.Status.OFFERED:
+                return Response({'detail': 'Cette proposition a déjà été traitée.'},
+                                status=status.HTTP_409_CONFLICT)
+            if (offer.expires_at <= now or not request.user.is_available
+                    or not request.user.location_updated_at
+                    or request.user.location_updated_at < now - dispatch.LOCATION_MAX_AGE):
+                offer.status = DeliveryOffer.Status.EXPIRED
+                offer.responded_at = now
+                offer.save(update_fields=['status', 'responded_at'])
+                process_dispatch()
+                return Response({'detail': 'La proposition a expiré. Une autre livraison peut être proposée.'},
+                                status=status.HTTP_409_CONFLICT)
+            if not serializer.validated_data['accepted']:
+                offer.status = DeliveryOffer.Status.REJECTED
+                offer.responded_at = now
+                offer.save(update_fields=['status', 'responded_at'])
+                services.audit(request.user, 'delivery.offer.rejected', offer, order=offer.order_id)
+                process_dispatch()
+                return Response({'detail': 'Proposition refusée.'})
+            order = Order.objects.select_for_update().filter(pk=offer.order_id).first()
+            if (not order or order.driver_id or order.delivery_status != Order.DeliveryStatus.CREATED
+                    or request.user.missions.filter(delivery_status__in=dispatch.ACTIVE_STATUSES).exists()):
+                offer.status = DeliveryOffer.Status.EXPIRED
+                offer.responded_at = now
+                offer.save(update_fields=['status', 'responded_at'])
+                process_dispatch()
+                return Response({'detail': 'La mission n’est plus disponible.'},
+                                status=status.HTTP_409_CONFLICT)
+            offer.status = DeliveryOffer.Status.ACCEPTED
+            offer.responded_at = now
+            offer.save(update_fields=['status', 'responded_at'])
+            order.driver = request.user
+            order.save(update_fields=['driver', 'updated_at'])
+            services.add_delivery_event(order, Order.DeliveryStatus.ASSIGNED, request.user)
+            services.audit(request.user, 'delivery.offer.accepted', offer, order=order.pk)
+        process_dispatch()
+        return Response({'detail': f'Mission #{offer.order_id} acceptée.'})
+
+
+class AssistantChatView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'assistant_chat'
+
+    def post(self, request):
+        serializer = AssistantChatSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        if request.user.is_authenticated and not request.user.is_admin_role:
+            return Response({'detail': "L'assistant de gestion est réservé aux administrateurs."},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        role = 'admin' if request.user.is_authenticated else 'client'
+        context = {}
+        if role == 'admin':
+            active_delivery = Order.objects.filter(
+                delivery_status__in=[
+                    Order.DeliveryStatus.ASSIGNED,
+                    Order.DeliveryStatus.PICKED_UP,
+                    Order.DeliveryStatus.ON_THE_WAY,
+                ]
+            )
+            context = {
+                'summary': {
+                    'orders_to_deliver': Order.objects.exclude(
+                        delivery_status__in=[Order.DeliveryStatus.DELIVERED, Order.DeliveryStatus.FAILED]
+                    ).count(),
+                    'deliveries_in_progress': active_delivery.count(),
+                    'transactions_to_check': Transaction.objects.filter(
+                        status__in=[T.TO_CHECK, T.UNIDENTIFIED]
+                    ).count(),
+                },
+                'orders': [
+                    {
+                        'id': order.id,
+                        'amount': str(order.amount),
+                        'delivery_status': order.delivery_status,
+                        'payment_status': order.payment_status,
+                        'driver_id': order.driver_id,
+                    }
+                    for order in Order.objects.order_by('-created_at')[:30]
+                ],
+                'drivers': [
+                    {
+                        'id': driver.id,
+                        'name': driver.get_full_name() or driver.username,
+                        'zone': driver.zone,
+                        'active_missions': driver.missions.filter(
+                            delivery_status__in=[
+                                Order.DeliveryStatus.ASSIGNED,
+                                Order.DeliveryStatus.PICKED_UP,
+                                Order.DeliveryStatus.ON_THE_WAY,
+                            ]
+                        ).count(),
+                    }
+                    for driver in User.objects.filter(role=User.Role.DRIVER, is_active=True)
+                ],
+                'delivery_zones': [
+                    {'id': zone.pk, 'name': zone.name, 'fee': str(zone.fee)}
+                    for zone in DeliveryZone.objects.filter(is_active=True).order_by('name')
+                ],
+                'transactions_to_check_details': [
+                    {
+                        'id': tx.id,
+                        'amount': str(tx.amount),
+                        'status': tx.status,
+                        'provider': tx.merchant_account.provider,
+                    }
+                    for tx in Transaction.objects.filter(status__in=[T.TO_CHECK, T.UNIDENTIFIED])
+                    .select_related('merchant_account').order_by('-received_at')[:20]
+                ],
+            }
+        elif data.get('order_id'):
+            digits = ''.join(ch for ch in data['phone'] if ch.isdigit())
+            order = Order.objects.select_related('customer').prefetch_related('events').filter(
+                pk=data['order_id']
+            ).first()
+            actual_phone = ''.join(ch for ch in (order.customer.phone if order else '') if ch.isdigit())
+            if not order or not digits or digits != actual_phone:
+                return Response(
+                    {'detail': 'Commande introuvable. Vérifiez le numéro et le téléphone.'},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            context = {
+                'verified_delivery': {
+                    'delivery_status': order.delivery_status,
+                    'payment_status': order.payment_status,
+                    'events': [
+                        {'status': event.status, 'date': event.created_at.isoformat()}
+                        for event in order.events.order_by('created_at')
+                    ],
+                }
+            }
+
+        try:
+            result = assistant.answer(role=role, message=data['message'], context=context)
+        except assistant.AssistantError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        if role != 'admin':
+            result['action'] = {'type': 'none', 'data': {}}
+        return Response(result)
+
+
+class AssistantActionView(APIView):
+    permission_classes = [IsAdminRole]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'assistant_action'
+
+    def post(self, request):
+        action_serializer = AssistantActionSerializer(data=request.data)
+        action_serializer.is_valid(raise_exception=True)
+        action = action_serializer.validated_data['action']
+        data = action_serializer.validated_data['data']
+
+        if action == 'create_order':
+            serializer = AssistantCreateOrderSerializer(data=data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            values = serializer.validated_data
+            digits = ''.join(ch for ch in values['phone'] if ch.isdigit())
+            if not digits:
+                return Response({'detail': 'Un numéro de téléphone valide est obligatoire.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            with db_transaction.atomic():
+                customer = Customer.objects.filter(phone=values['phone']).first()
+                if customer and (customer.name != values['customer_name'] or customer.address != values['address']):
+                    return Response(
+                        {'detail': "Ce téléphone est déjà associé à un autre client. Vérifiez les informations."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not customer:
+                    customer = Customer.objects.create(
+                        name=values['customer_name'],
+                        phone=values['phone'],
+                        address=values['address'],
+                    )
+                order = services.create_priced_order(
+                    customer=customer,
+                    items_description=values.get('items_description', ''),
+                    delivery_zone=values['delivery_zone'],
+                    pickup_name=values['pickup_name'],
+                    pickup_phone=values['pickup_phone'],
+                    pickup_address=values['pickup_address'],
+                    pickup_latitude=values['pickup_latitude'],
+                    pickup_longitude=values['pickup_longitude'],
+                    created_by=request.user,
+                )
+                services.audit(request.user, 'order.created', order, amount=str(order.amount),
+                               delivery_zone=order.delivery_zone.name,
+                               delivery_fee=str(order.delivery_fee))
+            process_dispatch()
+            return Response({'detail': f'Commande #{order.pk} créée. Recherche automatique d’un livreur en cours.',
+                             'order_id': order.pk},
+                            status=status.HTTP_201_CREATED)
+
+        if action == 'change_delivery_status':
+            serializer = AssistantDeliveryStatusSerializer(data=data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            values = serializer.validated_data
+            order = Order.objects.filter(pk=values['order_id']).first()
+            if not order:
+                return Response({'detail': 'Commande introuvable.'}, status=status.HTTP_404_NOT_FOUND)
+            services.add_delivery_event(
+                order, values['status'], request.user, values.get('note', '')
+            )
+            return Response({'detail': f'Statut de la commande #{order.pk} mis à jour.'})
+
+        serializer = AssistantMatchPaymentSerializer(data=data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        values = serializer.validated_data
+        tx = Transaction.objects.filter(pk=values['transaction_id']).first()
+        order = Order.objects.filter(pk=values['order_id']).first()
+        if not tx or not order:
+            return Response({'detail': 'Transaction ou commande introuvable.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        try:
+            services.manual_match(tx, order, request.user, values['reason'])
+        except services.MatchError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': f'Transaction rapprochée de la commande #{order.pk}.'})
 
 
 class MeView(APIView):
@@ -88,6 +730,8 @@ class OrderViewSet(viewsets.ModelViewSet):
     queryset = Order.objects.select_related('customer').prefetch_related('events').order_by('-created_at')
 
     def get_permissions(self):
+        if self.action == 'refuse':
+            return [IsAuthenticated()]
         if self.action in ('list', 'retrieve', 'delivery_status', 'payment_claim'):
             return [IsAuthenticated()]
         return [IsAdminRole()]
@@ -104,11 +748,37 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         return OrderSerializer if self.request.user.is_admin_role else DriverOrderSerializer
 
+    def list(self, request, *args, **kwargs):
+        if request.user.is_admin_role:
+            notify_overdue_pickups()
+        return super().list(request, *args, **kwargs)
+
     def perform_create(self, serializer):
-        order = serializer.save(created_by=self.request.user)
+        values = serializer.validated_data
+        has_pickup_coordinates = (
+            values.get('pickup_latitude') is not None
+            and values.get('pickup_longitude') is not None
+        )
+        location = PickupLocation.objects.filter(pk=1).first()
+        pickup_defaults = {}
+        if location and not has_pickup_coordinates:
+            pickup_defaults = {
+                'pickup_name': location.name,
+                'pickup_phone': location.phone,
+                'pickup_address': location.address,
+                'pickup_latitude': location.latitude,
+                'pickup_longitude': location.longitude,
+            }
+        elif not has_pickup_coordinates and not values.get('driver'):
+            raise ValidationError({
+                'pickup_location': "Configurez le point de collecte avant de créer une commande sans livreur."
+            })
+        order = serializer.save(created_by=self.request.user, **pickup_defaults)
         if order.driver:
             services.add_delivery_event(order, Order.DeliveryStatus.ASSIGNED, self.request.user)
         services.audit(self.request.user, 'order.created', order, amount=str(order.amount))
+        if not order.driver:
+            process_dispatch()
 
     def perform_update(self, serializer):
         before = serializer.instance.driver_id
@@ -117,13 +787,71 @@ class OrderViewSet(viewsets.ModelViewSet):
             services.add_delivery_event(order, Order.DeliveryStatus.ASSIGNED, self.request.user)
         services.audit(self.request.user, 'order.updated', order)
 
+    @action(detail=True, methods=['post'], url_path='release')
+    def release(self, request, pk=None):
+        order = self.get_object()
+        if not dispatch.pickup_is_overdue(order):
+            return Response(
+                {'detail': 'La commande peut être libérée après 5 minutes sans récupération.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        serializer = OrderReleaseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            services.release_order(order, request.user, serializer.validated_data['reason'], source='admin')
+        except services.OrderActionError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
+        process_dispatch()
+        return Response({'detail': f'Commande #{order.pk} libérée et remise en recherche de livreur.'})
+
+    @action(detail=True, methods=['post'], url_path='retry-notification')
+    def retry_notification(self, request, pk=None):
+        order = self.get_object()
+        serializer = CustomerNotificationRetrySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        notification = order.notifications.filter(
+            pk=serializer.validated_data['notification_id']
+        ).first()
+        if notification is None:
+            return Response({'detail': 'Notification introuvable pour cette commande.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        try:
+            retry_customer_notification(notification)
+        except NotificationDeliveryError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
+        notification.refresh_from_db()
+        return Response(CustomerNotificationSerializer(notification).data)
+
+    @action(detail=True, methods=['post'], url_path='refuse')
+    def refuse(self, request, pk=None):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        order = self.get_object()
+        if order.delivery_status != Order.DeliveryStatus.ASSIGNED:
+            return Response(
+                {'detail': 'Vous ne pouvez refuser la mission qu’avant la récupération du colis.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        serializer = OrderReleaseSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            services.release_order(order, request.user, serializer.validated_data['reason'], source='driver')
+        except services.OrderActionError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
+        process_dispatch()
+        return Response({'detail': f'Commande #{order.pk} refusée. Elle est remise en recherche de livreur.'})
+
     @action(detail=True, methods=['post'], url_path='delivery-status')
     def delivery_status(self, request, pk=None):
         order = self.get_object()  # livreur : uniquement ses missions
         s = DeliveryStatusSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        services.add_delivery_event(order, s.validated_data['status'], request.user,
-                                    s.validated_data.get('note', ''), s.validated_data.get('proof'))
+        try:
+            services.add_delivery_event(order, s.validated_data['status'], request.user,
+                                        s.validated_data.get('note', ''), s.validated_data.get('proof'))
+        except services.OrderActionError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(order).data)
 
     @action(detail=True, methods=['post'], url_path='payment-claim')
@@ -189,6 +917,7 @@ class DashboardView(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request):
+        notify_overdue_pickups()
         zero = lambda v: v or 0
         confirmed = Transaction.objects.filter(status=T.MATCHED).aggregate(a=Sum('amount'), f=Sum('fees'))
         refunds = zero(Transaction.objects.filter(status=T.REFUNDED).aggregate(a=Sum('amount'))['a'])
@@ -207,4 +936,7 @@ class DashboardView(APIView):
             'deliveries_in_progress': Order.objects.filter(
                 delivery_status__in=['assigned', 'picked_up', 'on_the_way']).count(),
             'transactions_to_check': Transaction.objects.filter(status__in=[T.TO_CHECK, T.UNIDENTIFIED]).count(),
+            'notifications_failed': CustomerNotification.objects.filter(
+                status=CustomerNotification.Status.FAILED
+            ).count(),
         })

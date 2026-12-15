@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
-import { useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS } from '../ui';
+import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS } from '../ui';
 
 const NEXT = { assigned: ['picked_up', "J'ai récupéré le colis"], picked_up: ['on_the_way', 'Je pars livrer'], on_the_way: ['delivered', 'Colis remis au client'] };
 
@@ -30,12 +30,14 @@ function StepSheet({ mode, order, onClose, done }) {
   const toast = useToast();
   if (!mode) return null;
   const cfg = {
-    delivered: ['Confirmer la remise', 'Colis remis', 'Note (facultatif)', false],
+    delivered: ['Confirmer la remise', 'Colis remis', 'Annotation de fin de livraison (facultatif)', false],
     failed: ['Signaler un échec', "Signaler l'échec", 'Que s\'est-il passé ?', true],
     claim: ['Le client dit avoir payé', 'Envoyer le signalement', 'Précision (facultatif), par ex. « payé par Wave à 14h »', false],
   }[mode];
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true); setErr('');
+    e.preventDefault();
+    if (mode === 'delivered' && !file) { setErr("Prenez une photo du colis remis à l'adresse de livraison."); return; }
+    setBusy(true); setErr('');
     try {
       if (mode === 'claim') {
         await api(`/orders/${order.id}/payment-claim/`, { method: 'POST', body: { note } });
@@ -56,9 +58,9 @@ function StepSheet({ mode, order, onClose, done }) {
         {mode === 'claim' && <p className="notice">Ceci ne confirme pas le paiement. L'administrateur vérifiera que l'argent est bien arrivé sur le compte.</p>}
         <Field label={cfg[2]}><textarea rows={3} required={cfg[3]} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         {mode !== 'claim' && (
-          <Field label="Photo (facultatif)">
+          <Field label={mode === 'delivered' ? "Photo à l'adresse de livraison (obligatoire)" : 'Photo (facultatif)'}>
             <label className="upload small">{file ? <img src={URL.createObjectURL(file)} alt="Photo jointe" /> : <><Camera size={20} /><span>Prendre une photo</span></>}
-              <input type="file" accept="image/*" capture="environment" onChange={(e) => setFile(e.target.files[0])} /></label>
+              <input type="file" accept="image/*" capture="environment" required={mode === 'delivered'} onChange={(e) => setFile(e.target.files[0])} /></label>
           </Field>
         )}
         <ErrorNote>{err}</ErrorNote>
@@ -69,13 +71,20 @@ function StepSheet({ mode, order, onClose, done }) {
 
 const NEXT_HINT = { assigned: 'Passez récupérer le colis à la boutique', picked_up: 'Colis en main : partez livrer', on_the_way: 'Remettez le colis et faites payer par QR' };
 
-function Mission({ o, onSheet, step }) {
+function Mission({ o, onSheet, step, onRefuse }) {
   const next = NEXT[o.delivery_status];
-  const closed = ['delivered', 'failed'].includes(o.delivery_status);
+  const closed = ['delivered', 'failed', 'cancelled'].includes(o.delivery_status);
   const paid = o.payment_status === 'confirmed';
+  const pickupUrl = o.pickup_latitude != null && o.pickup_longitude != null
+    ? `https://www.google.com/maps/search/?api=1&query=${o.pickup_latitude},${o.pickup_longitude}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.pickup_address || '')}`;
   return (
     <article className={'mission' + (closed ? ' closed' : '')}>
       {!closed && <div className="mission-eta"><b>{next ? NEXT_HINT[o.delivery_status] : 'Mission en cours'}</b><span>#{o.id} · {LABELS[o.delivery_status]}</span></div>}
+      {o.pickup_address && <div className="mission-client mission-pickup">
+        <Avatar u={{ first_name: o.pickup_name }} size={40} />
+        <div><small>POINT D’ENLÈVEMENT</small><b>{o.pickup_name}</b><span>{o.pickup_address}</span>{o.pickup_phone && <a href={'tel:' + o.pickup_phone}>{o.pickup_phone}</a>}</div>
+      </div>}
       <div className="mission-client">
         <Avatar u={{ first_name: o.customer_name }} size={44} />
         <div><b>{o.customer_name}</b><span>{o.customer_address}</span></div>
@@ -84,15 +93,18 @@ function Mission({ o, onSheet, step }) {
         <span>{paid ? 'Payé par QR' : 'À faire payer par QR'}</span><b className="amount">{money(o.amount)}</b>
       </div>
       <p className="mission-items">{o.items_description}</p>
+      {o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
       <Steps status={o.delivery_status} dark />
       {!closed && (<>
         <div className="mission-links">
           <a className="btn ghost" href={'tel:' + o.customer_phone}><Phone size={18} />Appeler</a>
+          {o.pickup_address && <a className="btn ghost" href={pickupUrl} target="_blank" rel="noreferrer"><MapPin size={18} />Point d’enlèvement</a>}
           <a className="btn ghost" href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(o.customer_address)} target="_blank" rel="noreferrer"><MapPin size={18} />Itinéraire</a>
         </div>
         {next && <button className="btn primary big" onClick={() => (next[0] === 'delivered' ? onSheet('delivered', o) : step(o, next[0]))}>{next[1]}</button>}
         <div className="mission-more">
           {!paid && <button className="btn link" onClick={() => onSheet('claim', o)}><BellRing size={16} />Le client dit avoir payé</button>}
+          {o.delivery_status === 'assigned' && <button className="btn link danger-text" onClick={() => onRefuse(o)}><PackageX size={16} />Refuser la course</button>}
           <button className="btn link danger-text" onClick={() => onSheet('failed', o)}><PackageX size={16} />Signaler un échec</button>
         </div>
       </>)}
@@ -106,27 +118,194 @@ export default function Driver({ me }) {
   const [tab, setTab] = useState('live');
   const [qr, setQr] = useState(false);
   const [sheet, setSheet] = useState(null);
+  const [available, setAvailable] = useState(Boolean(me.is_available));
+  const [offers, setOffers] = useState([]);
+  const [availabilityError, setAvailabilityError] = useState('');
+  const [offerBusy, setOfferBusy] = useState(null);
+  const [pool, setPool] = useState({ orders: [], busy: false });
+  const [takeBusy, setTakeBusy] = useState(null);
+  const [refusalOrder, setRefusalOrder] = useState(null);
+  const [refusalReason, setRefusalReason] = useState('');
+  const [refusalError, setRefusalError] = useState('');
+  const [refusalBusy, setRefusalBusy] = useState(false);
+  const latestPosition = useRef(null);
+  const lastLocationSent = useRef(0);
   const toast = useToast();
   const step = async (o, status) => {
     try { await api(`/orders/${o.id}/delivery-status/`, { method: 'POST', body: { status } }); reload(); toast(status === 'picked_up' ? 'Colis récupéré' : 'En route'); }
     catch (x) { toast(x.message, 'warn'); }
   };
-  const live = (orders || []).filter((o) => !['delivered', 'failed'].includes(o.delivery_status));
-  const done = (orders || []).filter((o) => ['delivered', 'failed'].includes(o.delivery_status));
+  const live = (orders || []).filter((o) => !['delivered', 'failed', 'cancelled'].includes(o.delivery_status));
+  const done = (orders || []).filter((o) => ['delivered', 'failed', 'cancelled'].includes(o.delivery_status));
   const list = tab === 'live' ? live : done;
   const toCollect = live.filter((o) => o.payment_status !== 'confirmed').reduce((s, o) => s + Number(o.amount), 0);
+
+  useEffect(() => {
+    if (!available) { setOffers([]); setPool({ orders: [], busy: false }); return undefined; }
+    if (!navigator.geolocation) {
+      setAvailabilityError("La géolocalisation n'est pas disponible sur cet appareil.");
+      return undefined;
+    }
+    const sendLocation = (position) => {
+      latestPosition.current = position.coords;
+      if (Date.now() - lastLocationSent.current < 25000) return;
+      lastLocationSent.current = Date.now();
+      api('/driver/availability/', { method: 'POST', body: {
+        available: true,
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+      } }).then(() => setAvailabilityError('')).catch((error) => setAvailabilityError(error.message));
+    };
+    const pollOffers = () => {
+      api('/driver/offers/').then(setOffers).catch((error) => setAvailabilityError(error.message));
+      api('/driver/open-orders/').then(setPool).catch(() => {});
+    };
+    const watchId = navigator.geolocation.watchPosition(
+      sendLocation,
+      () => setAvailabilityError("Position GPS perdue. Vérifiez l'autorisation de localisation."),
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
+    );
+    const locationTimer = setInterval(() => {
+      if (latestPosition.current) sendLocation({ coords: latestPosition.current });
+    }, 30000);
+    const offerTimer = setInterval(pollOffers, 10000);
+    pollOffers();
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+      clearInterval(locationTimer);
+      clearInterval(offerTimer);
+    };
+  }, [available]);
+
+  const toggleAvailability = async () => {
+    setAvailabilityError('');
+    if (available) {
+      try {
+        await api('/driver/availability/', { method: 'POST', body: { available: false } });
+        setAvailable(false);
+      } catch (error) { setAvailabilityError(error.message); }
+      return;
+    }
+    if (!navigator.geolocation) {
+      setAvailabilityError("La géolocalisation n'est pas disponible sur cet appareil.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      try {
+        await api('/driver/availability/', { method: 'POST', body: {
+          available: true, latitude: coords.latitude, longitude: coords.longitude,
+        } });
+        latestPosition.current = coords;
+        lastLocationSent.current = Date.now();
+        setAvailable(true);
+      } catch (error) { setAvailabilityError(error.message); }
+    }, () => setAvailabilityError("Autorisez la localisation pour recevoir des propositions de livraison."), {
+      enableHighAccuracy: true, timeout: 15000, maximumAge: 0,
+    });
+  };
+
+  const respondToOffer = async (offer, accepted) => {
+    setOfferBusy(offer.id);
+    setAvailabilityError('');
+    try {
+      const result = await api(`/driver/offers/${offer.id}/respond/`, {
+        method: 'POST', body: { accepted },
+      });
+      setOffers((items) => items.filter((item) => item.id !== offer.id));
+      if (accepted) reload();
+      toast(result.detail, accepted ? 'ok' : 'warn');
+    } catch (error) { setAvailabilityError(error.message); }
+    finally { setOfferBusy(null); }
+  };
+
+  const takeOrder = async (o) => {
+    setTakeBusy(o.id);
+    setAvailabilityError('');
+    try {
+      const result = await api(`/driver/open-orders/${o.id}/take/`, { method: 'POST' });
+      setPool({ orders: [], busy: true });
+      setOffers([]);
+      reload();
+      toast(result.detail);
+    } catch (error) {
+      setAvailabilityError(error.message);
+      api('/driver/open-orders/').then(setPool).catch(() => {});
+    } finally { setTakeBusy(null); }
+  };
+
+  const refuseMission = async (event) => {
+    event.preventDefault();
+    setRefusalBusy(true);
+    setRefusalError('');
+    try {
+      const result = await api(`/orders/${refusalOrder.id}/refuse/`, {
+        method: 'POST',
+        body: { reason: refusalReason },
+      });
+      toast(result.detail, 'warn');
+      setRefusalOrder(null);
+      setRefusalReason('');
+      reload();
+    } catch (error) { setRefusalError(error.message); }
+    finally { setRefusalBusy(false); }
+  };
+
   return (
     <div className="driver">
+      <BrandWatermark className="brand-watermark-driver" />
       <div className="driver-head">
         <div><Tag tone="dark">{tab === 'live' ? 'Mes missions' : 'Terminées'}</Tag>
           <h1>Bonjour {me.first_name || me.username},<span className="accent">{live.length ? `${live.length} mission(s) en cours` : 'pas de mission en cours'}</span></h1>
           {live.length > 0 && <p>{money(toCollect)} à faire payer par QR aujourd'hui</p>}</div>
-        <button className="icon" onClick={reload} aria-label="Actualiser"><RefreshCw size={20} /></button>
+        <div className="driver-controls">
+          <button className={'availability-toggle' + (available ? ' online' : '')} onClick={toggleAvailability} aria-pressed={available}>
+            <i />{available ? 'Disponible pour les courses' : 'Me rendre disponible'}
+          </button>
+          <button className="icon" onClick={reload} aria-label="Actualiser"><RefreshCw size={20} /></button>
+        </div>
       </div>
+      <p className="availability-note">Votre position est partagée uniquement pendant votre disponibilité et tant que l’application reste ouverte.</p>
+      <ErrorNote>{availabilityError}</ErrorNote>
+      {offers.map((offer) => {
+        const o = offer.order;
+        const pickup = o.pickup_latitude != null && o.pickup_longitude != null
+          ? `${o.pickup_latitude},${o.pickup_longitude}` : o.pickup_address;
+        return <article className="driver-offer" key={offer.id}>
+          <div className="driver-offer-head"><Tag tone="dark">Nouvelle proposition</Tag><span>Réponse avant {new Date(offer.expires_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></div>
+          <h2>Commande #{o.id} · {money(o.amount)}</h2>
+          <p><b>Enlèvement · {o.pickup_name}</b><br />{o.pickup_address}</p>
+          <p><b>Livraison · {o.customer_name}</b><br />{o.customer_address}</p>
+          <p className="driver-offer-items">{o.items_description}</p>{o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
+          <div className="driver-offer-actions">
+            <button className="btn ghost" onClick={() => respondToOffer(offer, false)} disabled={offerBusy === offer.id}>Refuser</button>
+            <button className="btn primary" onClick={() => respondToOffer(offer, true)} disabled={offerBusy === offer.id}>{offerBusy === offer.id ? 'Envoi…' : 'Accepter la course'}</button>
+          </div>
+        </article>;
+      })}
+      {available && tab === 'live' && (pool.busy ? (
+        <p className="availability-note">Terminez votre mission en cours pour voir les colis libres.</p>
+      ) : pool.orders.length > 0 && (
+        <section className="driver-pool" aria-label="Colis libres">
+          <h2 className="driver-pool-title">Colis libres <span>{pool.orders.length}</span></h2>
+          <p className="availability-note">Ces commandes attendent un livreur. Le premier qui la prend l’obtient.</p>
+          {pool.orders.map((o) => (
+            <article className="driver-offer driver-pool-card" key={o.id}>
+              <div className="driver-offer-head"><Tag tone="dark">{o.delivery_zone || 'Course'}</Tag><span>à {String(o.distance_km).replace('.', ',')} km</span></div>
+              <h2>Commande #{o.id} · {money(o.amount)}</h2>
+              <p><b>Enlèvement · {o.pickup_name}</b><br />{o.pickup_address}</p>
+              <p><b>Livraison</b><br />{o.customer_address}</p>
+              <p className="driver-offer-items">{o.items_description}</p>{o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
+              <div className="driver-offer-actions">
+                <button className="btn primary" onClick={() => takeOrder(o)} disabled={takeBusy !== null}>{takeBusy === o.id ? 'Envoi…' : 'Prendre la course'}</button>
+              </div>
+            </article>
+          ))}
+        </section>
+      ))}
       <ErrorNote>{err}</ErrorNote>
       {!orders ? <Skeleton rows={3} /> : list.length === 0 ? (
-        <Empty title={tab === 'live' ? 'Pas de mission pour le moment' : 'Aucune livraison terminée'} text={tab === 'live' ? "Les commandes que l'administrateur vous attribue apparaîtront ici." : ''} />
-      ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} />)}
+        <Empty title={tab === 'live' ? 'Pas de mission pour le moment' : 'Aucune livraison terminée'} text={tab === 'live' ? 'Les courses acceptées apparaîtront ici. Activez votre disponibilité pour recevoir des propositions et voir les colis libres.' : ''} />
+      ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} onRefuse={(order) => { setRefusalOrder(order); setRefusalReason(''); setRefusalError(''); }} />)}
       <p className="rule">Vous n'encaissez jamais d'argent. Le client paie uniquement par QR code.</p>
       <nav className="driver-tabs" aria-label="Navigation livreur">
         <button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}><Bike size={20} />En cours{live.length > 0 && <span className="nav-badge">{live.length}</span>}</button>
@@ -135,6 +314,14 @@ export default function Driver({ me }) {
       </nav>
       {qr && <QrScreen accounts={accounts} onClose={() => setQr(false)} />}
       <StepSheet mode={sheet?.mode} order={sheet?.order} onClose={() => setSheet(null)} done={reload} />
+      {refusalOrder && <Drawer open onClose={() => setRefusalOrder(null)} title={`Refuser la commande #${refusalOrder.id}`}
+        footer={<><button className="btn ghost" onClick={() => setRefusalOrder(null)}>Annuler</button><button className="btn danger" form="refuse-mission" disabled={refusalBusy}>{refusalBusy ? 'Envoi…' : 'Refuser et remettre en libre'}</button></>}>
+        <form id="refuse-mission" className="form" onSubmit={refuseMission}>
+          <p className="muted">La commande sera reproposée à un autre livreur. Indiquez le motif du refus.</p>
+          <Field label="Motif obligatoire"><textarea required maxLength={500} rows={3} value={refusalReason} onChange={(event) => setRefusalReason(event.target.value)} /></Field>
+          <ErrorNote>{refusalError}</ErrorNote>
+        </form>
+      </Drawer>}
     </div>
   );
 }

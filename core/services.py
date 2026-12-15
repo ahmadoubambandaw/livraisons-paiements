@@ -4,8 +4,10 @@ Principe : on ne confirme jamais un paiement sur une capture d'écran, et on n'a
 jamais une transaction "au hasard" quand plusieurs commandes peuvent correspondre.
 """
 from django.db import transaction as db_tx
+from django.utils import timezone
 
-from .models import AuditLog, DeliveryEvent, Order, PaymentMatch, Transaction
+from .notifications import schedule_customer_notification
+from .models import AuditLog, DeliveryEvent, DeliveryOffer, Order, PaymentMatch, Transaction
 
 T, O = Transaction.Status, Order.PaymentStatus
 
@@ -14,9 +16,28 @@ class MatchError(Exception):
     pass
 
 
+class OrderActionError(Exception):
+    pass
+
+
 def audit(user, action, obj, **details):
     AuditLog.objects.create(user=user, action=action, object_type=obj.__class__.__name__,
                             object_id=str(obj.pk), details=details)
+
+
+def create_priced_order(*, customer, items_description, delivery_zone, **order_fields):
+    # Le client paie par QR uniquement le tarif de la zone : le prix du colis n'est ni saisi ni encaissé ici.
+    delivery_fee = delivery_zone.fee
+    order = Order.objects.create(
+        customer=customer,
+        items_description=items_description,
+        delivery_zone=delivery_zone,
+        delivery_fee=delivery_fee,
+        amount=delivery_fee,
+        **order_fields,
+    )
+    schedule_customer_notification(order, Order.DeliveryStatus.CREATED)
+    return order
 
 
 @db_tx.atomic
@@ -89,9 +110,52 @@ def _link(tx, order, *, mode, user, reason):
 
 
 def add_delivery_event(order, status, user, note='', proof=None):
+    if status == Order.DeliveryStatus.DELIVERED and not proof:
+        raise OrderActionError("Une photo de remise à l’adresse de livraison est obligatoire.")
     order.delivery_status = status
     order.save(update_fields=['delivery_status', 'updated_at'])
     event = DeliveryEvent.objects.create(order=order, status=status, note=note,
                                          author=user, proof=proof or '')
     audit(user, 'delivery.status', order, status=status)
+    schedule_customer_notification(order, status)
     return event
+
+
+@db_tx.atomic
+def release_order(order, user, reason, *, source):
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if order.delivery_status != Order.DeliveryStatus.ASSIGNED or not order.driver_id:
+        raise OrderActionError("Seule une commande attribuée et pas encore récupérée peut être libérée.")
+    previous_driver_id = order.driver_id
+    now = timezone.now()
+    DeliveryOffer.objects.filter(
+        order=order,
+        driver_id=previous_driver_id,
+        status=DeliveryOffer.Status.ACCEPTED,
+    ).update(status=DeliveryOffer.Status.REJECTED, responded_at=now)
+    order.driver = None
+    order.save(update_fields=['driver', 'updated_at'])
+    add_delivery_event(order, Order.DeliveryStatus.CREATED, user, note=reason)
+    audit(user, f'delivery.order.released.{source}', order,
+          driver=previous_driver_id, reason=reason)
+    return order
+
+
+@db_tx.atomic
+def cancel_order(order, user, reason):
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if order.delivery_status not in (
+        Order.DeliveryStatus.CREATED,
+        Order.DeliveryStatus.ASSIGNED,
+    ):
+        raise OrderActionError("La commande ne peut plus être annulée après la récupération du colis.")
+    now = timezone.now()
+    order.offers.filter(status=DeliveryOffer.Status.OFFERED).update(
+        status=DeliveryOffer.Status.EXPIRED,
+        responded_at=now,
+    )
+    order.driver = None
+    order.save(update_fields=['driver', 'updated_at'])
+    add_delivery_event(order, Order.DeliveryStatus.CANCELLED, user, note=reason)
+    audit(user, 'order.cancelled.public', order, reason=reason)
+    return order

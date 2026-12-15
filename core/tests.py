@@ -1,7 +1,18 @@
+from datetime import timedelta
+from io import BytesIO
+from urllib.parse import parse_qs
 from django.utils import timezone
+from django.test import override_settings
 from rest_framework.test import APITestCase
+from unittest.mock import patch
 
-from .models import AuditLog, Customer, MerchantAccount, Order, Transaction, User
+from . import dispatch
+from .dispatch import process_dispatch
+from . import services
+from .notifications import notify_overdue_pickup
+from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryEvent,
+                     DeliveryOffer, DeliveryZone, MerchantAccount, Order, PickupLocation,
+                     Transaction, User)
 
 
 class BaseCase(APITestCase):
@@ -11,6 +22,7 @@ class BaseCase(APITestCase):
         self.d2 = User.objects.create_user('d2', password='x', role='driver')
         self.cust = Customer.objects.create(name='Awa', phone='770000000', address='Dakar')
         self.wave = MerchantAccount.objects.create(provider='wave', label='Wave principal')
+        self.zone = DeliveryZone.objects.create(name='Dakar', fee=2000)
 
     def order(self, amount, driver=None):
         return Order.objects.create(customer=self.cust, items_description='colis',
@@ -19,6 +31,89 @@ class BaseCase(APITestCase):
     def payload(self, ref, amount, **kw):
         return {'merchant_account': self.wave.pk, 'provider_reference': ref, 'amount': amount,
                 'received_at': timezone.now().isoformat(), **kw}
+
+
+class CustomerNotificationTests(BaseCase):
+    @override_settings(
+        TWILIO_ACCOUNT_SID='AC-test',
+        TWILIO_AUTH_TOKEN='test-token',
+        TWILIO_FROM_NUMBER='+15005550006',
+        PUBLIC_APP_URL='https://livraison.example',
+    )
+    @patch('core.notifications.db_tx.on_commit',
+           side_effect=lambda callback, robust=False: callback())
+    @patch('core.notifications.urlopen')
+    def test_delivery_event_sends_sms_to_customer_and_records_provider_reference(
+        self, urlopen, _on_commit,
+    ):
+        urlopen.return_value = BytesIO(b'{"sid":"SM-test"}')
+        order = self.order(2000)
+
+        services.add_delivery_event(order, Order.DeliveryStatus.ASSIGNED, self.admin)
+
+        notification = CustomerNotification.objects.get(order=order)
+        request = urlopen.call_args.args[0]
+        payload = parse_qs(request.data.decode())
+        self.assertEqual(notification.status, CustomerNotification.Status.SENT)
+        self.assertEqual(notification.provider_reference, 'SM-test')
+        self.assertEqual(notification.attempts, 1)
+        self.assertEqual(payload['To'], ['+221770000000'])
+        self.assertIn(f'?suivi={order.pk}', payload['Body'][0])
+
+    @override_settings(TWILIO_ACCOUNT_SID='', TWILIO_AUTH_TOKEN='', TWILIO_FROM_NUMBER='')
+    @patch('core.notifications.db_tx.on_commit',
+           side_effect=lambda callback, robust=False: callback())
+    def test_assigned_sms_includes_driver_name_and_phone(self, _on_commit):
+        self.d1.first_name, self.d1.last_name, self.d1.phone = 'Moussa', 'Diop', '771112233'
+        self.d1.save()
+        order = self.order(2000, self.d1)
+        services.add_delivery_event(order, Order.DeliveryStatus.ASSIGNED, self.d1)
+        message = CustomerNotification.objects.get(order=order).message
+        self.assertIn('Livreur : Moussa Diop, tél. 771112233.', message)
+
+        other = self.order(2000)  # sans livreur : pas de mention
+        services.add_delivery_event(other, Order.DeliveryStatus.PICKED_UP, self.admin)
+        self.assertNotIn('Livreur :', CustomerNotification.objects.get(order=other).message)
+
+    @override_settings(TWILIO_ACCOUNT_SID='', TWILIO_AUTH_TOKEN='', TWILIO_FROM_NUMBER='')
+    @patch('core.notifications.db_tx.on_commit',
+           side_effect=lambda callback, robust=False: callback())
+    def test_missing_twilio_configuration_is_visible_as_failed_notification(self, _on_commit):
+        order = self.order(2000)
+
+        services.add_delivery_event(order, Order.DeliveryStatus.ASSIGNED, self.admin)
+
+        notification = CustomerNotification.objects.get(order=order)
+        self.assertEqual(notification.status, CustomerNotification.Status.FAILED)
+        self.assertIn('SMS non configurés', notification.error)
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.get('/api/dashboard/').data['notifications_failed'], 1)
+
+    @override_settings(TWILIO_ACCOUNT_SID='', TWILIO_AUTH_TOKEN='', TWILIO_FROM_NUMBER='')
+    @patch('core.notifications.db_tx.on_commit',
+           side_effect=lambda callback, robust=False: callback())
+    def test_overdue_pickup_sms_is_created_once_after_five_minutes(self, _on_commit):
+        order = self.order(2000, self.d1)
+        order.delivery_status = Order.DeliveryStatus.ASSIGNED
+        order.save(update_fields=['delivery_status'])
+        event = DeliveryEvent.objects.create(
+            order=order,
+            status=Order.DeliveryStatus.ASSIGNED,
+            author=self.d1,
+        )
+        DeliveryEvent.objects.filter(pk=event.pk).update(
+            created_at=timezone.now() - timedelta(minutes=6)
+        )
+
+        notify_overdue_pickup(order)
+        notify_overdue_pickup(order)
+
+        notifications = CustomerNotification.objects.filter(
+            order=order,
+            event_type=CustomerNotification.Type.PICKUP_DELAY,
+        )
+        self.assertEqual(notifications.count(), 1)
+        self.assertEqual(notifications.get().status, CustomerNotification.Status.FAILED)
 
 
 class ReconciliationTests(BaseCase):
@@ -90,6 +185,8 @@ class PermissionTests(BaseCase):
         self.client.force_authenticate(self.d1)
         self.assertEqual(self.client.get('/api/transactions/').status_code, 403)
         self.assertEqual(self.client.get('/api/dashboard/').status_code, 403)
+        self.assertEqual(self.client.get('/api/pickup-location/').status_code, 403)
+        self.assertEqual(self.client.put('/api/pickup-location/', {}, format='json').status_code, 403)
         self.assertEqual(self.client.post('/api/transactions/import/', self.payload('X', 3000),
                                           format='json').status_code, 403)
         self.assertEqual(self.client.post('/api/orders/', {}, format='json').status_code, 403)
@@ -98,8 +195,21 @@ class PermissionTests(BaseCase):
     def test_driver_updates_delivery_and_reports_claim_only(self):
         o = self.order(3000, self.d1)
         self.client.force_authenticate(self.d1)
-        r = self.client.post(f'/api/orders/{o.pk}/delivery-status/', {'status': 'delivered'}, format='json')
+        missing_proof = self.client.post(
+            f'/api/orders/{o.pk}/delivery-status/',
+            {'status': 'delivered'},
+            format='json',
+        )
+        self.assertEqual(missing_proof.status_code, 400)
+        r = self.client.post(f'/api/orders/{o.pk}/delivery-status/', {
+            'status': 'delivered',
+            'note': 'Remis au destinataire devant la boutique.',
+            'proof': _image('delivery-proof.png'),
+        }, format='multipart')
         self.assertEqual(r.status_code, 200)
+        event = DeliveryEvent.objects.get(order=o, status=Order.DeliveryStatus.DELIVERED)
+        self.assertTrue(event.proof)
+        self.assertEqual(event.note, 'Remis au destinataire devant la boutique.')
         self.client.post(f'/api/orders/{o.pk}/payment-claim/', {'note': 'dit avoir payé'}, format='json')
         o.refresh_from_db()
         self.assertEqual(o.delivery_status, 'delivered')
@@ -128,6 +238,51 @@ def _image(name='doc.png'):
 
 
 class DriverFileTests(BaseCase):
+    def registration_payload(self):
+        expiry = (timezone.localdate() + timedelta(days=365)).isoformat()
+        return {
+            'role': 'driver',
+            'first_name': 'Moussa',
+            'last_name': 'Diop',
+            'username': 'nouveau-livreur',
+            'phone': '771234567',
+            'password': '7w!KfQ91$zNx',
+            'matricule': 'DK-1234-AA',
+            'zone': 'Dakar',
+            'photo': _image('photo.png'),
+            'cni': _image('cni.png'),
+            'cni_number': '123456789',
+            'cni_expires_on': expiry,
+            'carte_grise': _image('carte-grise.png'),
+            'carte_grise_number': 'CG-1234-AA',
+            'assurance': _image('assurance.png'),
+            'assurance_number': 'ASS-1234',
+            'assurance_expires_on': expiry,
+        }
+
+    def test_driver_registration_does_not_require_a_license(self):
+        response = self.client.post(
+            '/api/auth/register/',
+            self.registration_payload(),
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        driver = User.objects.get(username='nouveau-livreur')
+        self.assertFalse(driver.documents.filter(kind='permis').exists())
+        self.client.force_authenticate(self.admin)
+        self.assertNotIn('permis', self.client.get(f'/api/users/{driver.pk}/').data['missing_documents'])
+
+    def test_partially_filled_optional_license_is_rejected(self):
+        payload = self.registration_payload()
+        payload['permis_number'] = 'P-123'
+
+        response = self.client.post('/api/auth/register/', payload, format='multipart')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('permis', response.data)
+        self.assertIn('permis_expires_on', response.data)
+
     def test_admin_uploads_document_and_missing_list_shrinks(self):
         self.client.force_authenticate(self.admin)
         r = self.client.post('/api/driver-documents/', {'driver': self.d1.pk, 'kind': 'cni', 'number': '1 751 1990 01234', 'file': _image()}, format='multipart')
@@ -135,7 +290,7 @@ class DriverFileTests(BaseCase):
         u = self.client.get(f'/api/users/{self.d1.pk}/').data
         self.assertEqual(len(u['documents']), 1)
         self.assertNotIn('cni', u['missing_documents'])
-        self.assertIn('permis', u['missing_documents'])
+        self.assertNotIn('permis', u['missing_documents'])
 
     def test_driver_cannot_access_documents(self):
         self.client.force_authenticate(self.d1)
@@ -149,3 +304,481 @@ class DriverFileTests(BaseCase):
         self.assertEqual(r.data['matricule'], 'DK-1234-A')
         r = self.client.patch(f'/api/users/{self.d2.pk}/', {'matricule': 'DK-1234-A'}, format='json')
         self.assertEqual(r.status_code, 400)
+
+
+class AssistantTests(BaseCase):
+    def test_public_chat_requires_provider_consent(self):
+        response = self.client.post('/api/assistant/chat/', {
+            'message': 'Où est mon colis ?', 'consent': False,
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    @patch('core.views.assistant.answer')
+    def test_public_tracking_context_is_verified_and_minimal(self, mock_answer):
+        order = self.order(3000)
+        mock_answer.return_value = {
+            'reply': 'Votre colis est en route.',
+            'action': {'type': 'assign_driver', 'data': {'order_id': order.pk, 'driver_id': self.d1.pk}},
+        }
+        response = self.client.post('/api/assistant/chat/', {
+            'message': 'Où est mon colis ?', 'consent': True,
+            'order_id': order.pk, 'phone': self.cust.phone,
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['action']['type'], 'none')
+        context = mock_answer.call_args.kwargs['context']['verified_delivery']
+        self.assertEqual(context['delivery_status'], order.delivery_status)
+        self.assertNotIn('phone', str(context))
+        self.assertNotIn('name', str(context))
+        self.assertNotIn('address', str(context))
+
+    @patch('core.views.assistant.answer')
+    def test_admin_action_changes_order_only_after_confirmation(self, mock_answer):
+        mock_answer.return_value = {
+            'reply': 'Je propose de créer la commande.',
+            'action': {
+                'type': 'create_order',
+                'data': {
+                    'customer_name': 'Mame', 'phone': '771234567', 'address': 'Dakar',
+                    'delivery_zone': self.zone.pk,
+                    'pickup_name': 'Boutique Mame', 'pickup_phone': '771234567',
+                    'pickup_address': 'Plateau, Dakar', 'pickup_latitude': 14.69,
+                    'pickup_longitude': -17.44,
+                },
+            },
+        }
+        self.client.force_authenticate(self.admin)
+        response = self.client.post('/api/assistant/chat/', {
+            'message': 'Prépare une nouvelle commande.', 'consent': True,
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Order.objects.count(), 0)
+
+        confirmed = self.client.post('/api/assistant/execute/', {
+            'action': 'create_order',
+            'data': mock_answer.return_value['action']['data'],
+        }, format='json')
+        self.assertEqual(confirmed.status_code, 201, confirmed.data)
+        self.assertEqual(Order.objects.count(), 1)
+        self.assertTrue(AuditLog.objects.filter(action='order.created').exists())
+
+    def test_driver_cannot_confirm_assistant_actions(self):
+        self.client.force_authenticate(self.d1)
+        response = self.client.post('/api/assistant/execute/', {
+            'action': 'change_delivery_status',
+            'data': {'order_id': 1, 'status': 'delivered'},
+        }, format='json')
+        self.assertEqual(response.status_code, 403)
+
+
+class AutomaticDispatchTests(BaseCase):
+    def public_order_payload(self):
+        return {
+            'pickup_name': 'Boutique Awa',
+            'pickup_phone': '771234567',
+            'pickup_address': 'Plateau, Dakar',
+            'pickup_latitude': 14.6928,
+            'pickup_longitude': -17.4467,
+            'customer_name': 'Aminata',
+            'customer_phone': '781234567',
+            'customer_address': 'Médina, Dakar',
+            'dropoff_latitude': 14.708,
+            'dropoff_longitude': -17.46,
+            'items_description': 'Un colis',
+            'delivery_zone': self.zone.pk,
+        }
+
+    def make_available(self, driver, latitude, longitude):
+        driver.is_available = True
+        driver.latitude = latitude
+        driver.longitude = longitude
+        driver.location_updated_at = timezone.now()
+        driver.save(update_fields=['is_available', 'latitude', 'longitude', 'location_updated_at'])
+
+    def test_public_order_needs_complete_details_and_pickup_coordinates(self):
+        invalid = self.public_order_payload()
+        invalid.pop('pickup_latitude')
+        response = self.client.post('/api/public/orders/', invalid, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+        invalid = self.public_order_payload()
+        invalid.pop('dropoff_longitude')
+        response = self.client.post('/api/public/orders/', invalid, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+        payload = self.public_order_payload()
+        payload.pop('items_description')
+        response = self.client.post('/api/public/orders/', payload, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        order = Order.objects.get(pk=response.data['id'])
+        self.assertEqual(order.delivery_status, Order.DeliveryStatus.CREATED)
+        self.assertEqual(order.pickup_address, 'Plateau, Dakar')
+        self.assertEqual(order.dropoff_latitude, 14.708)
+        self.assertEqual(order.items_description, '')
+        self.assertEqual(order.amount, 2000)
+        self.assertEqual(order.delivery_fee, 2000)
+        self.assertEqual(order.delivery_zone, self.zone)
+        self.assertIsNone(order.driver_id)
+
+    def test_admin_configured_pickup_is_used_for_automatic_dispatch(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.get('/api/pickup-location/')
+        self.assertFalse(response.data['configured'])
+        response = self.client.put('/api/pickup-location/', {
+            'name': 'Boutique Awa',
+            'phone': '771234567',
+            'address': 'Plateau, Dakar',
+            'latitude': 14.6928,
+            'longitude': -17.4467,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['configured'])
+        self.assertEqual(PickupLocation.objects.count(), 1)
+
+        self.make_available(self.d1, 14.70, -17.45)
+        self.make_available(self.d2, 14.6929, -17.4468)
+        response = self.client.post('/api/orders/', {
+            'customer': self.cust.pk,
+            'items_description': 'Un colis',
+            'delivery_zone': self.zone.pk,
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        order = Order.objects.get(pk=response.data['id'])
+        self.assertEqual(order.pickup_address, 'Plateau, Dakar')
+        offer = DeliveryOffer.objects.get(order=order, status=DeliveryOffer.Status.OFFERED)
+        self.assertEqual(offer.driver, self.d2)
+        self.assertIsNone(order.driver_id)
+
+    def test_unassigned_admin_order_requires_a_configured_pickup(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post('/api/orders/', {
+            'customer': self.cust.pk,
+            'items_description': 'Un colis',
+            'delivery_zone': self.zone.pk,
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_nearest_available_driver_gets_offer_and_must_accept(self):
+        order = self.order(5000)
+        order.pickup_latitude = 14.6928
+        order.pickup_longitude = -17.4467
+        order.pickup_address = 'Plateau, Dakar'
+        order.save()
+        self.make_available(self.d1, 14.70, -17.45)
+        self.make_available(self.d2, 14.6929, -17.4468)
+
+        process_dispatch()
+        offer = DeliveryOffer.objects.get(order=order)
+        self.assertEqual(offer.driver, self.d2)
+        order.refresh_from_db()
+        self.assertIsNone(order.driver_id)
+
+        self.client.force_authenticate(self.d2)
+        response = self.client.post(
+            f'/api/driver/offers/{offer.pk}/respond/', {'accepted': True}, format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        order.refresh_from_db()
+        self.assertEqual(order.driver, self.d2)
+        self.assertEqual(order.delivery_status, Order.DeliveryStatus.ASSIGNED)
+
+    def test_expired_offer_is_replaced_by_next_driver(self):
+        order = self.order(5000)
+        order.pickup_latitude = 14.6928
+        order.pickup_longitude = -17.4467
+        order.save()
+        self.make_available(self.d1, 14.6929, -17.4468)
+        self.make_available(self.d2, 14.70, -17.45)
+
+        process_dispatch()
+        first = DeliveryOffer.objects.get(order=order)
+        self.assertEqual(first.driver, self.d1)
+        first.expires_at = timezone.now() - timedelta(seconds=1)
+        first.save(update_fields=['expires_at'])
+
+        process_dispatch()
+        first.refresh_from_db()
+        second = DeliveryOffer.objects.get(order=order, status=DeliveryOffer.Status.OFFERED)
+        self.assertEqual(first.status, DeliveryOffer.Status.EXPIRED)
+        self.assertEqual(second.driver, self.d2)
+
+
+class OpenOrdersAndRetryTests(BaseCase):
+    make_available = AutomaticDispatchTests.make_available
+
+    def waiting_order(self):
+        order = self.order(2000)
+        order.pickup_latitude, order.pickup_longitude = 14.6928, -17.4467
+        order.save()
+        return order
+
+    def test_refused_order_is_offered_again_after_retry_delay(self):
+        order = self.waiting_order()
+        self.make_available(self.d1, 14.6929, -17.4468)
+        process_dispatch()
+        offer = DeliveryOffer.objects.get(order=order)
+        self.client.force_authenticate(self.d1)
+        self.client.post(f'/api/driver/offers/{offer.pk}/respond/', {'accepted': False}, format='json')
+        # Juste après le refus : seul livreur disponible, il n'est pas relancé tout de suite.
+        process_dispatch()
+        self.assertFalse(DeliveryOffer.objects.filter(order=order, status='offered').exists())
+        # Après le délai de relance, la commande lui est reproposée au lieu de rester bloquée.
+        offer.refresh_from_db()
+        offer.responded_at = timezone.now() - dispatch.RETRY_AFTER - timedelta(seconds=1)
+        offer.save(update_fields=['responded_at'])
+        process_dispatch()
+        self.assertEqual(DeliveryOffer.objects.get(order=order, status='offered').driver, self.d1)
+
+    def test_available_driver_sees_and_takes_open_order_first_come_first_served(self):
+        order = self.waiting_order()
+        self.make_available(self.d1, 14.70, -17.45)
+        self.make_available(self.d2, 14.6929, -17.4468)
+        process_dispatch()  # une proposition part vers d2, le plus proche
+
+        self.client.force_authenticate(self.d1)
+        listing = self.client.get('/api/driver/open-orders/')
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual([o['id'] for o in listing.data['orders']], [order.pk])
+        self.assertNotIn('customer_phone', listing.data['orders'][0])
+
+        taken = self.client.post(f'/api/driver/open-orders/{order.pk}/take/')
+        self.assertEqual(taken.status_code, 200, taken.data)
+        order.refresh_from_db()
+        self.assertEqual(order.driver, self.d1)
+        self.assertEqual(order.delivery_status, Order.DeliveryStatus.ASSIGNED)
+        # La proposition faite à d2 est close : il ne peut plus accepter.
+        self.assertFalse(DeliveryOffer.objects.filter(order=order, status='offered').exists())
+
+        self.client.force_authenticate(self.d2)
+        again = self.client.post(f'/api/driver/open-orders/{order.pk}/take/')
+        self.assertEqual(again.status_code, 409)
+        order.refresh_from_db()
+        self.assertEqual(order.driver, self.d1)
+
+    def test_unavailable_or_busy_driver_cannot_take_open_order(self):
+        order = self.waiting_order()
+        self.client.force_authenticate(self.d1)
+        self.assertEqual(self.client.get('/api/driver/open-orders/').data['orders'], [])
+        self.assertEqual(self.client.post(f'/api/driver/open-orders/{order.pk}/take/').status_code, 409)
+
+        self.make_available(self.d1, 14.6929, -17.4468)
+        busy = self.order(2000, driver=self.d1)
+        busy.delivery_status = Order.DeliveryStatus.ASSIGNED
+        busy.save()
+        self.assertTrue(self.client.get('/api/driver/open-orders/').data['busy'])
+        self.assertEqual(self.client.post(f'/api/driver/open-orders/{order.pk}/take/').status_code, 409)
+        order.refresh_from_db()
+        self.assertIsNone(order.driver_id)
+
+    def test_admin_cannot_use_driver_open_orders(self):
+        self.client.force_authenticate(self.admin)
+        self.assertEqual(self.client.get('/api/driver/open-orders/').status_code, 403)
+
+
+class DeliveryZoneTariffTests(BaseCase):
+    def test_public_zone_list_hides_inactive_zones_and_writes_are_admin_only(self):
+        inactive = DeliveryZone.objects.create(name='Inactive', fee=2500, is_active=False)
+        response = self.client.get('/api/delivery-zones/')
+        self.assertEqual([zone['id'] for zone in response.data], [self.zone.pk])
+        self.assertEqual(self.client.post('/api/delivery-zones/', {}, format='json').status_code, 401)
+        self.client.force_authenticate(self.admin)
+        response = self.client.post('/api/delivery-zones/', {
+            'name': 'Médina',
+            'fee': 1999,
+            'is_active': True,
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(DeliveryZone.objects.filter(name='Médina').exists())
+        self.assertTrue(inactive.pk)
+
+    def test_admin_order_uses_active_zone_fee_and_keeps_snapshot_for_qr_match(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post('/api/orders/', {
+            'customer': self.cust.pk,
+            'items_description': 'Un colis',
+            'items_amount': 4000,  # ancien champ : désormais ignoré, il ne doit pas gonfler le prix
+            'delivery_zone': self.zone.pk,
+            'driver': self.d1.pk,
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        order = Order.objects.get(pk=response.data['id'])
+        self.assertEqual(order.amount, 2000)
+        self.assertEqual(order.items_amount, 0)
+        self.assertEqual(order.delivery_fee, 2000)
+        self.assertEqual(response.data['delivery_zone_name'], 'Dakar')
+
+        self.client.patch(f'/api/delivery-zones/{self.zone.pk}/', {'fee': 3500}, format='json')
+        order.refresh_from_db()
+        self.assertEqual(order.delivery_fee, 2000)
+        self.assertEqual(order.amount, 2000)
+        matched = self.client.post(
+            '/api/transactions/import/', self.payload('ZONE-QR', 2000), format='json'
+        )
+        self.assertEqual(matched.data['status'], 'matched')
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.CONFIRMED)
+
+    def test_inactive_zone_cannot_be_used_for_a_public_order(self):
+        self.zone.is_active = False
+        self.zone.save(update_fields=['is_active'])
+        response = self.client.post('/api/public/orders/', {
+            'pickup_name': 'Boutique Awa',
+            'pickup_phone': '771234567',
+            'pickup_address': 'Plateau, Dakar',
+            'pickup_latitude': 14.6928,
+            'pickup_longitude': -17.4467,
+            'customer_name': 'Aminata',
+            'customer_phone': '781234567',
+            'customer_address': 'Médina, Dakar',
+            'dropoff_latitude': 14.708,
+            'dropoff_longitude': -17.46,
+            'items_description': 'Un colis',
+            'delivery_zone': self.zone.pk,
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_public_tracking_shows_trip_points_and_live_driver_only(self):
+        order = self.order(3000, self.d1)
+        order.pickup_latitude, order.pickup_longitude = 14.69, -17.44
+        order.dropoff_latitude, order.dropoff_longitude = 14.70, -17.45
+        order.delivery_status = Order.DeliveryStatus.ASSIGNED
+        order.save()
+        self.d1.is_available = True
+        self.d1.latitude, self.d1.longitude = 14.695, -17.445
+        self.d1.location_updated_at = timezone.now()
+        self.d1.save()
+        DeliveryEvent.objects.create(order=order, status=Order.DeliveryStatus.ASSIGNED, author=self.d1)
+
+        response = self.client.post('/api/tracking/', {
+            'order_id': order.pk, 'phone': self.cust.phone,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['pickup_latitude'], 14.69)
+        self.assertEqual(response.data['dropoff_longitude'], -17.45)
+        self.assertEqual(response.data['driver_latitude'], 14.695)
+        self.assertTrue(response.data['can_cancel'])
+        self.assertIsNotNone(response.data['pickup_assigned_at'])
+        live = self.client.post('/api/tracking/live/', {
+            'token': response.data['live_token'],
+        }, format='json')
+        self.assertEqual(live.status_code, 200, live.data)
+        self.assertEqual(live.data['driver_latitude'], 14.695)
+
+        self.d1.location_updated_at = timezone.now() - dispatch.LOCATION_MAX_AGE - timedelta(seconds=1)
+        self.d1.save(update_fields=['location_updated_at'])
+        stale = self.client.post('/api/tracking/', {
+            'order_id': order.pk, 'phone': self.cust.phone,
+        }, format='json')
+        self.assertIsNone(stale.data['driver_latitude'])
+
+    def test_public_tracking_shows_driver_contact_only_during_mission(self):
+        self.d1.first_name, self.d1.phone = 'Moussa', '771112233'
+        self.d1.save()
+        order = self.order(3000, self.d1)
+        creds = {'order_id': order.pk, 'phone': self.cust.phone}
+
+        for status_value, visible in [(Order.DeliveryStatus.ASSIGNED, True),
+                                      (Order.DeliveryStatus.ON_THE_WAY, True),
+                                      (Order.DeliveryStatus.DELIVERED, False)]:
+            order.delivery_status = status_value
+            order.save(update_fields=['delivery_status'])
+            data = self.client.post('/api/tracking/', creds, format='json').data
+            self.assertEqual(data['driver_phone'], '771112233' if visible else '', status_value)
+            self.assertEqual(bool(data['driver_name']), visible, status_value)
+
+        unassigned = self.order(2000)
+        data = self.client.post('/api/tracking/', {'order_id': unassigned.pk, 'phone': self.cust.phone},
+                                format='json').data
+        self.assertEqual(data['driver_phone'], '')
+
+    def test_customer_can_cancel_before_pickup_with_reason(self):
+        order = self.order(3000)
+        response = self.client.post('/api/tracking/cancel/', {
+            'order_id': order.pk,
+            'phone': self.cust.phone,
+            'reason': 'Je ne suis plus disponible.',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        order.refresh_from_db()
+        self.assertEqual(order.delivery_status, Order.DeliveryStatus.CANCELLED)
+        self.assertEqual(order.events.last().note, 'Je ne suis plus disponible.')
+
+        blocked = self.client.post('/api/tracking/cancel/', {
+            'order_id': order.pk, 'phone': self.cust.phone, 'reason': 'Deuxième demande',
+        }, format='json')
+        self.assertEqual(blocked.status_code, 409)
+
+        order.delivery_status = Order.DeliveryStatus.PICKED_UP
+        order.save(update_fields=['delivery_status'])
+        delivered = self.client.post('/api/tracking/cancel/', {
+            'order_id': order.pk, 'phone': self.cust.phone, 'reason': 'Trop tard',
+        }, format='json')
+        self.assertEqual(delivered.status_code, 409)
+
+    def test_customer_feedback_is_saved_and_audited(self):
+        order = self.order(3000)
+        response = self.client.post('/api/tracking/feedback/', {
+            'order_id': order.pk,
+            'phone': self.cust.phone,
+            'category': CustomerFeedback.Category.PICKUP_DELAY,
+            'message': 'Le livreur a mis longtemps à arriver.',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(order.feedbacks.get().message, 'Le livreur a mis longtemps à arriver.')
+        self.assertTrue(AuditLog.objects.filter(action='customer.feedback.submitted').exists())
+        self.client.force_authenticate(self.admin)
+        listed = self.client.get('/api/orders/')
+        admin_order = next(item for item in listed.data if item['id'] == order.pk)
+        self.assertEqual(admin_order['feedbacks'][0]['category_label'], 'Récupération trop longue')
+
+    def test_driver_can_refuse_assigned_mission_with_reason(self):
+        order = self.order(3000, self.d1)
+        order.delivery_status = Order.DeliveryStatus.ASSIGNED
+        order.save()
+        offer = DeliveryOffer.objects.create(
+            order=order,
+            driver=self.d1,
+            status=DeliveryOffer.Status.ACCEPTED,
+            expires_at=timezone.now() + timedelta(minutes=2),
+            responded_at=timezone.now(),
+        )
+        self.client.force_authenticate(self.d1)
+        response = self.client.post(f'/api/orders/{order.pk}/refuse/', {
+            'reason': 'Panne de moto.',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        order.refresh_from_db()
+        offer.refresh_from_db()
+        self.assertIsNone(order.driver_id)
+        self.assertEqual(order.delivery_status, Order.DeliveryStatus.CREATED)
+        self.assertEqual(offer.status, DeliveryOffer.Status.REJECTED)
+        self.assertEqual(order.events.last().note, 'Panne de moto.')
+
+    def test_admin_can_release_order_after_five_minutes_and_alert_is_visible(self):
+        order = self.order(3000, self.d1)
+        order.delivery_status = Order.DeliveryStatus.ASSIGNED
+        order.pickup_latitude, order.pickup_longitude = 14.69, -17.44
+        order.save()
+        assigned = DeliveryEvent.objects.create(
+            order=order,
+            status=Order.DeliveryStatus.ASSIGNED,
+            author=self.d1,
+        )
+        DeliveryEvent.objects.filter(pk=assigned.pk).update(
+            created_at=timezone.now() - timedelta(minutes=6),
+        )
+        self.client.force_authenticate(self.admin)
+        listed = self.client.get('/api/orders/')
+        flagged = next(item for item in listed.data if item['id'] == order.pk)
+        self.assertTrue(flagged['pickup_overdue'])
+        response = self.client.post(f'/api/orders/{order.pk}/release/', {
+            'reason': 'Retard de récupération.',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        order.refresh_from_db()
+        self.assertIsNone(order.driver_id)
+        self.assertEqual(order.delivery_status, Order.DeliveryStatus.CREATED)

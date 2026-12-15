@@ -34,3 +34,5 @@ services:
         sync: false
       - key: CLOUDINARY_URL          # stockage des QR et preuves
         sync: false
+      - key: GEMINI_API_KEY          # assistant IA
+        sync: false

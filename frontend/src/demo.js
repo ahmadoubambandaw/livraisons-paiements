@@ -52,8 +52,17 @@ const db = {
     { id: 1, provider: 'wave', label: 'Boutique principale', merchant_reference: 'WAVE-M-30021', qr_image: fakeQr(17, '#0e7aa6'), is_active: true },
     { id: 2, provider: 'orange_money', label: 'Boutique principale', merchant_reference: 'OM-M-88410', qr_image: fakeQr(91, '#c25700'), is_active: true },
   ],
-  orders: [], transactions: [], matches: [], events: [], logs: [],
-  seq: { order: 0, tx: 0, ev: 0, log: 0, cust: 5, user: 4, doc: 11, acc: 2 },
+  pickupLocation: null,
+  zones: [
+    { id: 1, name: 'Dakar Plateau', fee: '2000', is_active: true },
+    { id: 2, name: 'Point E · Fann', fee: '2000', is_active: true },
+    { id: 3, name: 'Mermoz · Sacré-Cœur', fee: '2500', is_active: true },
+    { id: 4, name: 'Ouakam · Almadies · Ngor', fee: '3000', is_active: true },
+    { id: 5, name: 'Pikine · Guédiawaye', fee: '3500', is_active: true },
+    { id: 6, name: 'Rufisque', fee: '5000', is_active: false },
+  ],
+  orders: [], transactions: [], matches: [], events: [], feedbacks: [], logs: [],
+  seq: { zone: 6, order: 0, tx: 0, ev: 0, log: 0, feedback: 0, cust: 5, user: 4, doc: 11, acc: 2 },
 };
 
 const log = (user, action, type, id, details = {}, at) => db.logs.unshift({ id: ++db.seq.log, user, action, object_type: type, object_id: String(id), details, created_at: at || new Date().toISOString() });
@@ -62,8 +71,10 @@ const event = (order, status, author, note = '', at, proof = '') => {
   db.events.push({ id: ++db.seq.ev, order: order.id, status, note, proof, author, created_at: at || new Date().toISOString() });
   log(author, 'delivery.status', 'Order', order.id, { status }, at);
 };
-function seedOrder(customer, items, amount, driver, steps, payment = 'pending', at = 300) {
-  const o = { id: ++db.seq.order, customer, items_description: items, amount: String(amount), driver, payment_status: payment, delivery_status: 'created', created_by: 1, created_at: ago(at), updated_at: ago(at) };
+function seedOrder(customer, items, driver, steps, payment = 'pending', at = 300, zone = 1) {
+  const fee = db.zones.find((z) => z.id === zone).fee;
+  const amount = fee; // le client paie par QR uniquement le tarif de la zone
+  const o = { id: ++db.seq.order, customer, items_description: items, amount, items_amount: '0', delivery_zone: zone, delivery_fee: fee, driver, payment_status: payment, delivery_status: 'created', created_by: 1, created_at: ago(at), updated_at: ago(at) };
   db.orders.push(o);
   log(1, 'order.created', 'Order', o.id, { amount: String(amount) }, ago(at));
   steps.forEach((s, i) => event(o, s, s === 'assigned' ? 1 : driver, '', ago(at - 10 - i * 15)));
@@ -76,17 +87,17 @@ function seedTx(account, ref, amount, fees, phone, status, minAgo, orderId) {
   if (orderId) db.matches.push({ id: t.id, transaction: t.id, order: orderId, mode: 'auto', validated_by: null, reason: '', validated_at: ago(minAgo) });
 }
 const D = ['assigned', 'picked_up', 'on_the_way', 'delivered'];
-seedOrder(2, 'Chaussures en cuir, pointure 43', 18000, 2, D, 'confirmed', 420);
-seedOrder(4, 'Boubou brodé + foulard', 42000, 3, D, 'confirmed', 380);
-seedOrder(1, '2 robes wax taille M', 25000, 2, D.slice(0, 3), 'pending', 200);
-seedOrder(3, 'Sac à main beige', 32000, 3, D.slice(0, 2), 'pending', 150);
-seedOrder(5, 'Parfum 100 ml', 15000, 2, ['assigned', 'picked_up', 'on_the_way', 'failed'], 'pending', 260);
-seedOrder(1, 'Ensemble enfant 4 ans', 9500, null, [], 'pending', 40);
-seedOrder(2, 'Montre bracelet acier', 27000, 4, ['assigned'], 'pending', 25);
+seedOrder(2, 'Chaussures en cuir, pointure 43', 2, D, 'confirmed', 420, 2);
+seedOrder(4, 'Boubou brodé + foulard', 3, D, 'confirmed', 380, 3);
+seedOrder(1, '2 robes wax taille M', 2, D.slice(0, 3), 'pending', 200, 3);
+seedOrder(3, 'Sac à main beige', 3, D.slice(0, 2), 'pending', 150, 4);
+seedOrder(5, 'Parfum 100 ml', 2, ['assigned', 'picked_up', 'on_the_way', 'failed'], 'pending', 260, 4);
+seedOrder(1, 'Ensemble enfant 4 ans', null, [], 'pending', 40, 3);
+seedOrder(2, 'Montre bracelet acier', 4, ['assigned'], 'pending', 25, 2);
 db.events.find((e) => e.status === 'failed').note = "Client absent, téléphone éteint à 17h";
-seedTx(1, 'T_WAVE_8KQ2M1', 18000, 180, '76 000 33 44', 'matched', 390, 1);
-seedTx(2, 'MP251201.1422.C33910', 42000, 420, '70 000 77 88', 'matched', 330, 2);
-seedTx(1, 'T_WAVE_9PL4Z7', 25000, 250, '77 000 11 22', 'unidentified', 35);
+seedTx(1, 'T_WAVE_8KQ2M1', 2000, 20, '76 000 33 44', 'matched', 390, 1);
+seedTx(2, 'MP251201.1422.C33910', 2500, 25, '70 000 77 88', 'matched', 330, 2);
+seedTx(1, 'T_WAVE_9PL4Z7', 2500, 25, '77 000 11 22', 'unidentified', 35);
 log(2, 'order.payment_claim_reported', 'Order', 3, { note: 'Payé par Wave vers 14h' }, ago(30));
 db.transactions.find((t) => t.provider_reference === 'T_WAVE_9PL4Z7').status = 'to_check';
 
@@ -95,7 +106,7 @@ let current = null;
 const err = (status, detail) => { const e = new Error(detail); e.status = status; throw e; };
 const need = (admin) => { if (!current) err(401, 'Non connecté'); if (admin && current.role !== 'admin') err(403, "Réservé à l'administrateur."); };
 const fromBody = (body) => (body instanceof FormData ? Object.fromEntries([...body.entries()].map(([k, v]) => [k, v instanceof File ? URL.createObjectURL(v) : v])) : body || {});
-const REQUIRED = ['cni', 'permis', 'carte_grise', 'photo'];
+const REQUIRED = ['cni', 'carte_grise', 'photo'];
 const KIND = { cni: "Carte d'identité", permis: 'Permis de conduire', carte_grise: 'Carte grise', assurance: 'Assurance', photo: "Photo d'identité", autre: 'Autre' };
 const userOut = (u) => {
   const { password, ...rest } = u;
@@ -103,9 +114,42 @@ const userOut = (u) => {
   return { ...rest, documents, missing_documents: u.role === 'driver' ? REQUIRED.filter((k) => !documents.some((d) => d.kind === k)) : [] };
 };
 const cust = (id) => db.customers.find((c) => c.id === Number(id));
+const zoneName = (id) => db.zones.find((z) => z.id === id)?.name || '';
+const orderFeedbacks = (id) => db.feedbacks.filter((feedback) => feedback.order === id).map((feedback) => ({
+  ...feedback,
+  category_label: ({ pickup_delay: 'Récupération trop longue', driver_behavior: 'Comportement du livreur', other: 'Autre' })[feedback.category],
+}));
+const assignedAt = (o) => [...db.events].reverse().find((event) => event.order === o.id && event.status === 'assigned')?.created_at || null;
+const pickupOverdue = (o) => o.delivery_status === 'assigned' && assignedAt(o)
+  && Date.now() - new Date(assignedAt(o)).getTime() >= 5 * 60 * 1000;
+/* Même forme que OrderSerializer : items_amount → products_amount, delivery_zone → delivery_zone_id + nom */
+const adminOrderOut = ({ items_amount, delivery_zone, ...o }) => ({
+  ...o, products_amount: items_amount, delivery_zone_id: delivery_zone, delivery_zone_name: zoneName(delivery_zone),
+  customer_detail: cust(o.customer), events: db.events.filter((e) => e.order === o.id),
+  feedbacks: orderFeedbacks(o.id),
+  pickup_wait_minutes: o.delivery_status === 'assigned' && assignedAt(o)
+    ? Math.max(0, Math.floor((Date.now() - new Date(assignedAt(o)).getTime()) / 60000)) : null,
+  pickup_overdue: Boolean(pickupOverdue(o)),
+});
 const orderOut = (o) => (current.role === 'admin'
-  ? { ...o, customer_detail: cust(o.customer), events: db.events.filter((e) => e.order === o.id) }
+  ? adminOrderOut(o)
   : (({ id, items_description, amount, payment_status, delivery_status }) => ({ id, items_description, amount, payment_status, delivery_status, customer_name: cust(o.customer).name, customer_phone: cust(o.customer).phone, customer_address: cust(o.customer).address }))(o));
+const trackingOut = (order) => {
+  const driver = db.users.find((u) => u.id === order.driver);
+  const locationIsLive = driver?.is_available && driver.latitude != null && driver.longitude != null;
+  return {
+    id: order.id, items_description: order.items_description, delivery_status: order.delivery_status,
+    payment_status: order.payment_status, created_at: order.created_at,
+    can_cancel: ['created', 'assigned'].includes(order.delivery_status),
+    pickup_latitude: order.pickup_latitude ?? null, pickup_longitude: order.pickup_longitude ?? null,
+    dropoff_latitude: order.dropoff_latitude ?? null, dropoff_longitude: order.dropoff_longitude ?? null,
+    driver_latitude: locationIsLive ? driver.latitude : null, driver_longitude: locationIsLive ? driver.longitude : null,
+    driver_location_updated_at: locationIsLive ? driver.location_updated_at || new Date().toISOString() : null,
+    pickup_assigned_at: assignedAt(order), feedbacks: orderFeedbacks(order.id),
+    live_token: 'demo-track-' + order.id,
+    events: db.events.filter((e) => e.order === order.id),
+  };
+};
 const txOut = (t) => ({ ...t, match: db.matches.find((m) => m.transaction === t.id) || null });
 const byDate = (k) => (a, b) => (b[k] > a[k] ? 1 : -1);
 const link = (t, o, mode, reason) => {
@@ -127,8 +171,91 @@ function handle(path, method, raw) {
     if (!u) err(400, 'Identifiants invalides.');
     current = u; return { token: 'demo-' + u.id };
   }
+  if (p === '/public/orders/' && method === 'POST') {
+    const zone = db.zones.find((z) => z.id === Number(body.delivery_zone) && z.is_active);
+    if (!zone) err(400, 'delivery_zone: Choisissez une zone de livraison.');
+    const customer = { id: ++db.seq.cust, name: body.customer_name, phone: body.customer_phone, address: body.customer_address };
+    db.customers.push(customer);
+    const order = {
+      id: ++db.seq.order, customer: customer.id, items_description: body.items_description || '',
+      amount: zone.fee, items_amount: '0', delivery_zone: zone.id, delivery_fee: zone.fee,
+      pickup_name: body.pickup_name, pickup_phone: body.pickup_phone, pickup_address: body.pickup_address,
+      pickup_latitude: Number(body.pickup_latitude), pickup_longitude: Number(body.pickup_longitude),
+      dropoff_latitude: Number(body.dropoff_latitude), dropoff_longitude: Number(body.dropoff_longitude),
+      driver: null, payment_status: 'pending', delivery_status: 'created',
+      created_by: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    db.orders.push(order);
+    log(null, 'order.created.public', 'Order', order.id, { amount: String(order.amount), delivery_zone: zone.name });
+    return { id: order.id, delivery_zone: zone.name, delivery_fee: zone.fee, amount: zone.fee, delivery_status: 'created', detail: "Commande enregistrée. L'affectation d'un livreur démarre automatiquement." };
+  }
+  if (p === '/tracking/live/') {
+    const trackId = Number(String(body.token || '').replace(/^demo-track-/, ''));
+    const order = db.orders.find((o) => o.id === trackId);
+    if (!order || body.token !== 'demo-track-' + trackId) err(401, 'Session de suivi invalide.');
+    return trackingOut(order);
+  }
+  if (p === '/tracking/' || p === '/tracking/cancel/' || p === '/tracking/feedback/') {
+    const order = db.orders.find((o) => o.id === Number(body.order_id));
+    const digits = (value) => String(value || '').replace(/\D/g, '');
+    if (!order || digits(cust(order.customer)?.phone) !== digits(body.phone) || !digits(body.phone)) {
+      err(404, 'Commande introuvable. Vérifiez le numéro et le téléphone.');
+    }
+    if (p === '/tracking/cancel/') {
+      if (!['created', 'assigned'].includes(order.delivery_status)) err(409, 'La commande ne peut plus être annulée après la récupération du colis.');
+      order.driver = null;
+      event(order, 'cancelled', null, body.reason);
+      return { detail: 'Commande annulée.' };
+    }
+    if (p === '/tracking/feedback/') {
+      const labels = { pickup_delay: 'Récupération trop longue', driver_behavior: 'Comportement du livreur', other: 'Autre' };
+      if (!labels[body.category]) err(400, 'Motif de retour invalide.');
+      const feedback = { id: ++db.seq.feedback, order: order.id, category: body.category, category_label: labels[body.category], message: body.message || '', created_at: new Date().toISOString() };
+      db.feedbacks.push(feedback);
+      log(null, 'customer.feedback.submitted', 'Order', order.id, { category: feedback.category, message: feedback.message });
+      return { detail: 'Votre retour a été transmis à l’administration.', feedback };
+    }
+    return trackingOut(order);
+  }
+  if (seg[0] === 'delivery-zones') {
+    // Lecture publique des zones actives ; l'administrateur voit et configure toutes les zones.
+    const isAdmin = current?.role === 'admin';
+    if (method === 'GET') return (isAdmin ? db.zones : db.zones.filter((z) => z.is_active)).slice().sort((a, b) => a.name.localeCompare(b.name));
+    need(true);
+    const data = { ...body };
+    if (data.name !== undefined) {
+      data.name = String(data.name).trim();
+      if (!data.name) err(400, 'name: Ce champ ne peut être vide.');
+      if (db.zones.some((z) => z.name.toLowerCase() === data.name.toLowerCase() && z.id !== id)) err(400, 'name: Cette zone existe déjà.');
+    }
+    if (data.fee !== undefined) {
+      if (!Number.isInteger(Number(data.fee)) || Number(data.fee) < 2000) err(400, 'fee: Assurez-vous que cette valeur est supérieure ou égale à 2000.');
+      data.fee = String(Number(data.fee));
+    }
+    if (method === 'POST') {
+      if (data.name === undefined || data.fee === undefined) err(400, 'Le nom et le tarif sont obligatoires.');
+      const z = { id: ++db.seq.zone, is_active: true, ...data };
+      db.zones.push(z); log(current.id, 'delivery_zone.created', 'DeliveryZone', z.id, { fee: z.fee }); return z;
+    }
+    const z = db.zones.find((x) => x.id === id);
+    if (!z) err(404, 'Zone introuvable.');
+    Object.assign(z, data); log(current.id, 'delivery_zone.updated', 'DeliveryZone', z.id, { fee: z.fee }); return z;
+  }
+
   need(false);
   if (p === '/me/') return userOut(current);
+
+  if (p === '/pickup-location/') {
+    need(true);
+    if (method === 'GET') return db.pickupLocation || {
+      id: null, name: '', phone: '', address: '', latitude: null, longitude: null, configured: false,
+    };
+    if (method === 'PUT') {
+      db.pickupLocation = { id: 1, ...body, configured: true };
+      log(current.id, 'pickup_location.updated', 'PickupLocation', 1);
+      return db.pickupLocation;
+    }
+  }
 
   if (p === '/dashboard/') {
     need(true);
@@ -195,9 +322,51 @@ function handle(path, method, raw) {
     if (seg[1] && !o) err(404, 'Commande introuvable.');
     if (seg[2] === 'delivery-status') { event(o, body.status, current.id, body.note || '', null, body.proof || ''); o.updated_at = new Date().toISOString(); return orderOut(o); }
     if (seg[2] === 'payment-claim') { log(current.id, 'order.payment_claim_reported', 'Order', o.id, { note: body.note || '' }); return { detail: "Signalement enregistré. Le paiement reste à vérifier par l'administrateur." }; }
+    if (seg[2] === 'refuse') {
+      if (current.role !== 'driver') err(403, 'Cette fonction est réservée aux livreurs.');
+      if (o.delivery_status !== 'assigned') err(409, 'Vous ne pouvez refuser la mission qu’avant la récupération du colis.');
+      if (!String(body.reason || '').trim()) err(400, 'Un motif de refus est obligatoire.');
+      o.driver = null;
+      event(o, 'created', current.id, body.reason.trim());
+      log(current.id, 'delivery.order.released.driver', 'Order', o.id, { reason: body.reason.trim() });
+      return { detail: `Commande #${o.id} refusée. Elle est remise en recherche de livreur.` };
+    }
     need(true);
+    if (seg[2] === 'release') {
+      if (!pickupOverdue(o)) err(409, 'La commande peut être libérée après 5 minutes sans récupération.');
+      if (!String(body.reason || '').trim()) err(400, 'Un motif de libération est obligatoire.');
+      const previousDriver = o.driver;
+      o.driver = null;
+      event(o, 'created', current.id, body.reason.trim());
+      log(current.id, 'delivery.order.released.admin', 'Order', o.id, { driver: previousDriver, reason: body.reason.trim() });
+      return { detail: `Commande #${o.id} libérée et remise en recherche de livreur.` };
+    }
     if (method === 'POST') {
-      const n = { id: ++db.seq.order, customer: Number(body.customer), items_description: body.items_description, amount: String(body.amount), driver: body.driver ? Number(body.driver) : null, payment_status: 'pending', delivery_status: 'created', created_by: current.id, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+      const location = db.pickupLocation;
+      if (!body.driver && !location?.configured) err(400, 'pickup_location: Configurez le point de collecte avant de créer une commande sans livreur.');
+      const zone = db.zones.find((z) => z.id === Number(body.delivery_zone) && z.is_active);
+      if (!zone) err(400, 'delivery_zone: Choisissez une zone de livraison.');
+      const n = {
+        id: ++db.seq.order,
+        customer: Number(body.customer),
+        items_description: body.items_description || '',
+        // Comme côté serveur : le montant QR est le tarif de la zone, figé sur la commande.
+        items_amount: '0',
+        delivery_zone: zone.id,
+        delivery_fee: zone.fee,
+        amount: zone.fee,
+        driver: body.driver ? Number(body.driver) : null,
+        pickup_name: location?.name || '',
+        pickup_phone: location?.phone || '',
+        pickup_address: location?.address || '',
+        pickup_latitude: location?.latitude ?? null,
+        pickup_longitude: location?.longitude ?? null,
+        payment_status: 'pending',
+        delivery_status: 'created',
+        created_by: current.id,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
       db.orders.push(n); log(current.id, 'order.created', 'Order', n.id, { amount: n.amount });
       if (n.driver) event(n, 'assigned', current.id);
       return orderOut(n);

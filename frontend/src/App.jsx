@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck } from 'lucide-react';
+import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck, Sparkles, MapPin, Banknote } from 'lucide-react';
 import { api, token, clearToken, DEMO } from './api';
-import { ToastProvider, Avatar, userName, useLoad } from './ui';
+import { ToastProvider, Avatar, BrandWatermark, userName, useLoad } from './ui';
 import Login from './pages/Login';
+import Register from './pages/Register';
+import Tracking from './pages/Tracking';
 import Dashboard from './pages/Dashboard';
 import Orders from './pages/Orders';
 import Transactions from './pages/Transactions';
@@ -10,10 +12,15 @@ import Team from './pages/Team';
 import Accounts from './pages/Accounts';
 import Journal from './pages/Journal';
 import Driver from './pages/Driver';
+import Assistant from './pages/Assistant';
+import PublicOrder from './pages/PublicOrder';
+import PickupLocation from './pages/PickupLocation';
+import DeliveryZones from './pages/DeliveryZones';
 
 const NAV = [
   ['dash', 'Accueil', LayoutGrid], ['orders', 'Commandes', Package], ['tx', 'Transactions', ArrowRightLeft],
-  ['team', 'Livreurs', Users], ['acc', 'Comptes', QrCode], ['log', 'Journal', ScrollText],
+  ['pickup', 'Point de collecte', MapPin], ['zones', 'Zones et tarifs', Banknote], ['team', 'Livreurs', Users], ['acc', 'Comptes', QrCode], ['log', 'Journal', ScrollText],
+  ['assistant', 'Assistant IA', Sparkles],
 ];
 
 /* Navigation simple par hash (#orders?delivery=failed) : le bouton retour du navigateur fonctionne. */
@@ -40,13 +47,14 @@ function Admin({ me, out }) {
   useEffect(() => { const t = setInterval(reloadTx, 30000); return () => clearInterval(t); }, [reloadTx]);
   useEffect(() => { reloadTx(); }, [page, params.open, reloadTx]);
   const badge = { tx: (txs || []).filter((t) => ['to_check', 'unidentified'].includes(t.status)).length };
-  const P = { dash: Dashboard, orders: Orders, tx: Transactions, team: Team, acc: Accounts, log: Journal }[page] || Dashboard;
-  useEffect(() => { document.title = (NAV.find(([k]) => k === page)?.[1] || 'Accueil') + ' · Livraisons'; window.scrollTo(0, 0); }, [page]);
-  useEffect(() => { if (DEMO) document.title = 'Livraisons · démo'; }, [page]);
+  const P = { dash: Dashboard, orders: Orders, tx: Transactions, pickup: PickupLocation, zones: DeliveryZones, team: Team, acc: Accounts, log: Journal, assistant: Assistant }[page] || Dashboard;
+  useEffect(() => { document.title = (NAV.find(([k]) => k === page)?.[1] || 'Accueil') + ' · Noo Faar Logistique'; window.scrollTo(0, 0); }, [page]);
+  useEffect(() => { if (DEMO) document.title = 'Noo Faar Logistique · démo'; }, [page]);
   return (
     <div className="shell">
+      <BrandWatermark className="brand-watermark-admin" />
       <aside className="sidebar">
-        <span className="brand"><Truck size={20} /> Livraisons</span>
+        <span className="brand"><Truck size={20} /> Noo Faar Logistique</span>
         <nav aria-label="Navigation principale">
           {NAV.map(([k, label, Icon]) => (
             <a key={k} href={'#' + k} onClick={(e) => { e.preventDefault(); go(k); }} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined}>
@@ -65,19 +73,42 @@ function Admin({ me, out }) {
 export default function App() {
   const [me, setMe] = useState(null);
   const [ready, setReady] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
+  const [publicPage, setPublicPage] = useState(() => new URLSearchParams(location.search).has('suivi') ? 'tracking' : 'login');
   const boot = useCallback(() => {
     if (!token()) return setReady(true);
     api('/me/').then(setMe).catch(() => clearToken()).finally(() => setReady(true));
   }, []);
   useEffect(boot, [boot]);
+  useEffect(() => {
+    const delay = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 450 : 2400;
+    const timer = setTimeout(() => setShowSplash(false), delay);
+    return () => clearTimeout(timer);
+  }, []);
   const out = () => { clearToken(); if (!DEMO) location.hash = ''; setMe(null); };
+  if (showSplash) return (
+    <div className="app-splash" role="status" aria-label="Noo Faar Logistique démarre">
+      <div className="splash-glow" aria-hidden="true" />
+      <div className="splash-content">
+        <div className="splash-logo">
+          <img src="/noo-faar-logo.jpeg" alt="Noo Faar Logistics" />
+        </div>
+        <p>Ancrée au Sénégal. En mouvement avec vous.</p>
+        <span className="splash-progress" aria-hidden="true"><i /></span>
+      </div>
+    </div>
+  );
   if (!ready) return null;
   return (
     <ToastProvider>
-      {!me ? <Login onDone={() => { setReady(false); boot(); }} />
+      {!me ? publicPage === 'tracking' ? <Tracking onBack={() => { const url = new URL(location.href); url.searchParams.delete('suivi'); history.replaceState({}, '', url); setPublicPage('login'); }} />
+        : publicPage === 'assistant' ? <Assistant isPublic onBack={() => setPublicPage('login')} />
+        : publicPage === 'order' ? <PublicOrder onBack={() => setPublicPage('login')} />
+        : publicPage === 'register' ? <Register onBack={() => setPublicPage('login')} />
+          : <Login onDone={() => { setPublicPage('login'); setReady(false); boot(); }} onTrack={() => setPublicPage('tracking')} onRegister={() => setPublicPage('register')} onAssistant={() => setPublicPage('assistant')} onOrder={() => setPublicPage('order')} />
         : me.role === 'admin' ? <Admin me={me} out={out} />
           : <>
-            <header className="topbar"><span className="brand"><Truck size={20} /> Livraisons</span>
+            <header className="topbar"><span className="brand"><Truck size={20} /> Noo Faar Logistique</span>
               <button className="icon" onClick={out} aria-label="Se déconnecter"><LogOut size={20} /></button></header>
             <Driver me={me} />
           </>}

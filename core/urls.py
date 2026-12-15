@@ -8,6 +8,7 @@ router = DefaultRouter()
 router.register('users', views.UserViewSet)
 router.register('driver-documents', views.DriverDocumentViewSet)
 router.register('customers', views.CustomerViewSet)
+router.register('delivery-zones', views.DeliveryZoneViewSet)
 router.register('merchant-accounts', views.MerchantAccountViewSet)
 router.register('orders', views.OrderViewSet)
 router.register('transactions', views.TransactionViewSet)
@@ -15,6 +16,20 @@ router.register('audit-logs', views.AuditLogViewSet)
 
 urlpatterns = [
     path('auth/login/', obtain_auth_token),
+    path('auth/register/', views.AccountRegistrationView.as_view()),
+    path('tracking/', views.PublicTrackingView.as_view()),
+    path('tracking/live/', views.PublicTrackingLiveView.as_view()),
+    path('tracking/cancel/', views.PublicOrderCancelView.as_view()),
+    path('tracking/feedback/', views.PublicOrderFeedbackView.as_view()),
+    path('public/orders/', views.PublicOrderView.as_view()),
+    path('pickup-location/', views.PickupLocationView.as_view()),
+    path('driver/availability/', views.DriverAvailabilityView.as_view()),
+    path('driver/offers/', views.DriverOffersView.as_view()),
+    path('driver/offers/<int:pk>/respond/', views.DriverOfferResponseView.as_view()),
+    path('driver/open-orders/', views.DriverOpenOrdersView.as_view()),
+    path('driver/open-orders/<int:pk>/take/', views.DriverTakeOrderView.as_view()),
+    path('assistant/chat/', views.AssistantChatView.as_view()),
+    path('assistant/execute/', views.AssistantActionView.as_view()),
     path('me/', views.MeView.as_view()),
     path('dashboard/', views.DashboardView.as_view()),
     path('', include(router.urls)),

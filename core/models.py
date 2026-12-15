@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.db.models import Q
+from django.core.validators import MinValueValidator
 
 
 class User(AbstractUser):
@@ -11,6 +13,11 @@ class User(AbstractUser):
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.DRIVER)
     phone = models.CharField(max_length=30, blank=True)
     matricule = models.CharField(max_length=30, blank=True)  # plaque du véhicule du livreur
+    zone = models.CharField(max_length=120, blank=True)  # secteur habituel de livraison
+    is_available = models.BooleanField(default=False)
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    location_updated_at = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         if self.is_superuser:
@@ -30,6 +37,38 @@ class Customer(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class PickupLocation(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=30, blank=True)
+    address = models.TextField()
+    latitude = models.FloatField()
+    longitude = models.FloatField()
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "point d'enlèvement"
+        verbose_name_plural = "points d'enlèvement"
+
+    def __str__(self):
+        return self.name
+
+
+class DeliveryZone(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+    fee = models.DecimalField(max_digits=12, decimal_places=0, validators=[MinValueValidator(2000)])
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return f'{self.name} — {self.fee} FCFA'
 
 
 class MerchantAccount(models.Model):
@@ -62,10 +101,23 @@ class Order(models.Model):
         ON_THE_WAY = 'on_the_way', 'En route'
         DELIVERED = 'delivered', 'Livrée'
         FAILED = 'failed', 'Échec de livraison'
+        CANCELLED = 'cancelled', 'Annulée'
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='orders')
-    items_description = models.TextField()
+    items_description = models.TextField(blank=True)
+    items_photo = models.ImageField(upload_to='order-items/', blank=True)
     amount = models.DecimalField(max_digits=12, decimal_places=0)  # FCFA
+    items_amount = models.DecimalField(max_digits=12, decimal_places=0, default=0)
+    delivery_zone = models.ForeignKey(DeliveryZone, null=True, blank=True,
+                                      on_delete=models.PROTECT, related_name='orders')
+    delivery_fee = models.DecimalField(max_digits=12, decimal_places=0, default=0)
+    pickup_name = models.CharField(max_length=150, blank=True)
+    pickup_phone = models.CharField(max_length=30, blank=True)
+    pickup_address = models.TextField(blank=True)
+    pickup_latitude = models.FloatField(null=True, blank=True)
+    pickup_longitude = models.FloatField(null=True, blank=True)
+    dropoff_latitude = models.FloatField(null=True, blank=True)
+    dropoff_longitude = models.FloatField(null=True, blank=True)
     driver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                on_delete=models.SET_NULL, related_name='missions')
     payment_status = models.CharField(max_length=12, choices=PaymentStatus.choices,
@@ -135,6 +187,59 @@ class DeliveryEvent(models.Model):
         ordering = ['created_at']
 
 
+class CustomerFeedback(models.Model):
+    class Category(models.TextChoices):
+        PICKUP_DELAY = 'pickup_delay', 'Récupération trop longue'
+        DRIVER_BEHAVIOR = 'driver_behavior', 'Comportement du livreur'
+        OTHER = 'other', 'Autre'
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='feedbacks')
+    category = models.CharField(max_length=20, choices=Category.choices)
+    message = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class CustomerNotification(models.Model):
+    class Type(models.TextChoices):
+        CREATED = 'created', 'Commande reçue'
+        ASSIGNED = 'assigned', 'Livreur attribué'
+        PICKED_UP = 'picked_up', 'Colis récupéré'
+        ON_THE_WAY = 'on_the_way', 'En route'
+        DELIVERED = 'delivered', 'Livrée'
+        FAILED = 'failed', 'Échec'
+        CANCELLED = 'cancelled', 'Annulée'
+        PICKUP_DELAY = 'pickup_delay', 'Retard à l’enlèvement'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'En attente'
+        SENT = 'sent', 'Envoyée'
+        FAILED = 'failed', 'Échec'
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='notifications')
+    event_type = models.CharField(max_length=20, choices=Type.choices, default=Type.CREATED)
+    event_status = models.CharField(max_length=12, choices=Order.DeliveryStatus.choices)
+    message = models.TextField()
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.PENDING)
+    provider_reference = models.CharField(max_length=80, blank=True)
+    error = models.TextField(blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['order'],
+                condition=Q(event_type='pickup_delay'),
+                name='uniq_pickup_delay_sms_per_order',
+            ),
+        ]
+
+
 class AuditLog(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     action = models.CharField(max_length=60)
@@ -157,15 +262,41 @@ class DriverDocument(models.Model):
         PHOTO = 'photo', "Photo d'identité"
         OTHER = 'autre', 'Autre'
 
-    REQUIRED = [Kind.ID_CARD, Kind.LICENSE, Kind.REGISTRATION, Kind.PHOTO]
+    REQUIRED = [Kind.ID_CARD, Kind.REGISTRATION, Kind.PHOTO, Kind.INSURANCE]
 
     driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='documents')
     kind = models.CharField(max_length=12, choices=Kind.choices)
     number = models.CharField(max_length=60, blank=True)
     expires_on = models.DateField(null=True, blank=True)
     file = models.ImageField(upload_to='documents/')
+    back_file = models.ImageField(upload_to='documents/back/', blank=True)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['kind', '-created_at']
+
+
+class DeliveryOffer(models.Model):
+    class Status(models.TextChoices):
+        OFFERED = 'offered', 'Proposée'
+        ACCEPTED = 'accepted', 'Acceptée'
+        REJECTED = 'rejected', 'Refusée'
+        EXPIRED = 'expired', 'Expirée'
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='offers')
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                               related_name='delivery_offers')
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OFFERED)
+    offered_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    responded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-offered_at']
+        constraints = [
+            models.UniqueConstraint(fields=['order'], condition=Q(status='offered'),
+                                    name='uniq_active_offer_per_order'),
+            models.UniqueConstraint(fields=['driver'], condition=Q(status='offered'),
+                                    name='uniq_active_offer_per_driver'),
+        ]

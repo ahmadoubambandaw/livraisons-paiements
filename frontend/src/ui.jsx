@@ -19,14 +19,25 @@ export const LABELS = {
   pending: 'En attente', confirmed: 'Payée', matched: 'Rapprochée', to_check: 'À vérifier',
   unidentified: 'Non identifiée', failed: 'Échec', refunded: 'Remboursée', created: 'Créée',
   assigned: 'Attribuée', picked_up: 'Récupérée', on_the_way: 'En route', delivered: 'Livrée',
+  cancelled: 'Annulée',
 };
 const TONE = {
   confirmed: 'ok', matched: 'ok', delivered: 'ok', pending: 'wait', to_check: 'check', unidentified: 'check',
-  failed: 'bad', refunded: 'neutral', created: 'neutral', assigned: 'info', picked_up: 'info', on_the_way: 'info',
+  failed: 'bad', cancelled: 'bad', refunded: 'neutral', created: 'neutral', assigned: 'info', picked_up: 'info', on_the_way: 'info',
 };
 export const Badge = ({ s, children }) => <span className={'badge t-' + (TONE[s] || 'neutral')}>{children || LABELS[s] || s}</span>;
 export const PROVIDERS = { wave: 'Wave', orange_money: 'Orange Money' };
 export const Provider = ({ p }) => <span className={'provider p-' + p}>{PROVIDERS[p] || p}</span>;
+
+export function BrandWatermark({ className }) {
+  return (
+    <div className={'brand-watermark ' + className} aria-hidden="true">
+      <div className="brand-watermark-track">
+        {[0, 1, 2, 3].map((item) => <span key={item}>Noo Faar Logistique</span>)}
+      </div>
+    </div>
+  );
+}
 
 /* ---------- Données ---------- */
 export function useLoad(path) {
@@ -123,7 +134,7 @@ export function Chips({ value, onChange, options }) {
 /* Rail de livraison : la signature visuelle de l'app */
 export const FLOW = ['created', 'assigned', 'picked_up', 'on_the_way', 'delivered'];
 export function Rail({ status, compact }) {
-  const failed = status === 'failed';
+  const failed = status === 'failed' || status === 'cancelled';
   const idx = failed ? -1 : status === 'delivered' ? FLOW.length : FLOW.indexOf(status);
   return (
     <ol className={'rail' + (compact ? ' compact' : '') + (failed ? ' failed' : '')} aria-label={'Livraison : ' + LABELS[status]}>
@@ -156,11 +167,11 @@ const hhmm = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', m
 
 /* Jalons verticaux : pastille pleine = franchi, contour = à venir */
 export function Steps({ status, events = [], createdAt, byId = {}, dark }) {
-  const failed = status === 'failed';
+  const failed = status === 'failed' || status === 'cancelled';
   const at = (s) => [...events].reverse().find((e) => e.status === s);
   const reached = failed ? FLOW.filter((s) => s === 'created' || at(s)) : FLOW.slice(0, (status === 'delivered' ? FLOW.length : FLOW.indexOf(status) + 1));
   const rows = FLOW.map((s) => ({ s, ev: at(s), done: reached.includes(s), now: !failed && s === status }));
-  const fail = failed && at('failed');
+  const fail = failed && (at('failed') || at('cancelled'));
   return (
     <ol className={'steps' + (dark ? ' dark' : '')}>
       {rows.map(({ s, ev, done, now }) => (
@@ -172,7 +183,7 @@ export function Steps({ status, events = [], createdAt, byId = {}, dark }) {
           </div>
         </li>
       ))}
-      {fail && <li className="done bad"><span className="pin" aria-hidden="true" /><div><b>Échec de livraison</b><time>{hhmm(fail.created_at)}</time><small>{fail.note || 'Le livreur a signalé un échec'}</small></div></li>}
+      {fail && <li className="done bad"><span className="pin" aria-hidden="true" /><div><b>{LABELS[fail.status]}</b><time>{hhmm(fail.created_at)}</time><small>{fail.note || (fail.status === 'cancelled' ? 'Commande annulée' : 'Le livreur a signalé un échec')}</small></div></li>}
     </ol>
   );
 }
