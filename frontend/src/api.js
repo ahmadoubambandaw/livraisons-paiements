@@ -1,5 +1,6 @@
 export const DEMO = !!import.meta.env.VITE_DEMO;
-const BASE = import.meta.env.VITE_API_URL || '/api';
+// En production, sans VITE_API_URL, on vise quand même l'API Render (sinon les requêtes partent vers Netlify).
+const BASE = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://livraisons-api.onrender.com/api' : '/api');
 
 /* Jeton de connexion : localStorage si disponible, sinon mémoire (navigation privée, démo). */
 let memToken = null;

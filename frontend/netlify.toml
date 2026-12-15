@@ -1,6 +1,10 @@
+# Utilisé quand le site Netlify a « frontend » comme dossier de base.
 [build]
-  command = "npm run build"
+  command = "npm ci --include=dev && npm run build"
   publish = "dist"
+
+[build.environment]
+  VITE_API_URL = "https://livraisons-api.onrender.com/api"
 
 [[redirects]]
   from = "/*"
