@@ -909,3 +909,45 @@ class DispatchTransactionTests(TransactionTestCase):
             dispatch.process_dispatch()
         self.assertTrue(seen)
         self.assertFalse(seen[0], 'process_dispatch doit être exécuté dans transaction.atomic')
+
+
+class GeocodeViewTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_reverse_falls_back_to_nominatim_when_photon_fails(self):
+        from urllib.error import URLError
+        from core import geocoding
+
+        def fake_get(url):
+            if 'photon' in url:
+                raise URLError('503')
+            return {'lat': '14.745', 'lon': '-17.47', 'name': 'Marché HLM',
+                    'address': {'suburb': 'Grand Yoff', 'city': 'Dakar', 'country': 'Sénégal'}}
+        with patch.object(geocoding, '_get', fake_get):
+            r = self.client.get('/api/geocode/', {'lat': '14.745', 'lon': '-17.47'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['label'], 'Marché HLM, Grand Yoff, Dakar, Sénégal')
+
+    def test_search_uses_photon(self):
+        from core import geocoding
+        feature = {'properties': {'name': 'Grand Yoff', 'city': 'Dakar', 'country': 'Sénégal'},
+                   'geometry': {'coordinates': [-17.45, 14.73]}}
+        with patch.object(geocoding, '_get', lambda url: {'features': [feature]}):
+            r = self.client.get('/api/geocode/', {'q': 'Grand Yoff'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['results'][0]['latitude'], 14.73)
+
+    def test_all_services_down_returns_503(self):
+        from urllib.error import URLError
+        from core import geocoding
+
+        def down(url):
+            raise URLError('down')
+        with patch.object(geocoding, '_get', down):
+            r = self.client.get('/api/geocode/', {'lat': '14.7', 'lon': '-17.4'})
+        self.assertEqual(r.status_code, 503)
+
+    def test_invalid_coordinates(self):
+        self.assertEqual(self.client.get('/api/geocode/', {'lat': 'abc', 'lon': '1'}).status_code, 400)

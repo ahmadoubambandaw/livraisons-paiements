@@ -113,6 +113,33 @@ class LoginView(ObtainAuthToken):
         return Response({'token': token.key})
 
 
+class GeocodeView(APIView):
+    """Adresses pour le formulaire de commande : ?q=texte (recherche) ou ?lat=&lon= (adresse d'un point)."""
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'geocoding'
+
+    def get(self, request):
+        from . import geocoding
+        query = request.query_params.get('q', '').strip()
+        try:
+            if query:
+                if len(query) < 3:
+                    return Response({'results': []})
+                return Response({'results': geocoding.search(query)})
+            try:
+                latitude = float(request.query_params['lat'])
+                longitude = float(request.query_params['lon'])
+            except (KeyError, ValueError):
+                return Response({'detail': 'Indiquez q, ou lat et lon.'}, status=status.HTTP_400_BAD_REQUEST)
+            if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                return Response({'detail': 'Coordonnées invalides.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'label': geocoding.reverse(latitude, longitude)})
+        except geocoding.GeocodingUnavailable:
+            return Response({'detail': 'Le service de recherche d’adresses est indisponible.'},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
 class AccountRegistrationView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]

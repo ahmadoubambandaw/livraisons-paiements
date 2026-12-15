@@ -21,6 +21,7 @@ urlpatterns = [
     path('tracking/cancel/', views.PublicOrderCancelView.as_view()),
     path('tracking/feedback/', views.PublicOrderFeedbackView.as_view()),
     path('public/orders/', views.PublicOrderView.as_view()),
+    path('geocode/', views.GeocodeView.as_view()),
     path('pickup-location/', views.PickupLocationView.as_view()),
     path('driver/availability/', views.DriverAvailabilityView.as_view()),
     path('driver/offers/', views.DriverOffersView.as_view()),
