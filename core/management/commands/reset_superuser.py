@@ -5,7 +5,7 @@ le temps d'un déploiement pour récupérer l'accès, puis on la supprime.
 """
 import os
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 from core.models import User
 
@@ -20,8 +20,11 @@ class Command(BaseCommand):
         username = os.environ.get('DJANGO_SUPERUSER_USERNAME', '').strip()
         password = os.environ.get('DJANGO_SUPERUSER_PASSWORD', '')
         if not username or len(password) < 10:
-            raise CommandError('DJANGO_SUPERUSER_USERNAME et DJANGO_SUPERUSER_PASSWORD '
-                               '(10 caractères minimum) sont requis.')
+            # Ne bloque pas le déploiement : on prévient seulement dans les logs Render.
+            self.stderr.write(self.style.WARNING(
+                'Réinitialisation ignorée : DJANGO_SUPERUSER_USERNAME et DJANGO_SUPERUSER_PASSWORD '
+                '(10 caractères minimum) sont requis.'))
+            return
         user = User.objects.filter(username__iexact=username).first() or User(username=username)
         user.email = os.environ.get('DJANGO_SUPERUSER_EMAIL', user.email or '')
         user.is_active = user.is_staff = user.is_superuser = True

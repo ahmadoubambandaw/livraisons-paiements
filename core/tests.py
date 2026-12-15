@@ -804,6 +804,14 @@ class ResetSuperuserCommandTests(APITestCase):
         self.assertTrue(user.check_password('NouveauMdp2026!'))
         self.assertTrue(user.is_active and user.is_superuser and user.is_staff)
 
+    def test_short_password_is_skipped_without_breaking_build(self):
+        from django.core.management import call_command
+        User.objects.create_superuser('boss', password='AncienMdp2026!')
+        with patch.dict('os.environ', {'DJANGO_SUPERUSER_RESET': '1', 'DJANGO_SUPERUSER_USERNAME': 'boss',
+                                       'DJANGO_SUPERUSER_PASSWORD': 'court123'}):
+            call_command('reset_superuser')
+        self.assertTrue(User.objects.get(username='boss').check_password('AncienMdp2026!'))
+
 
 class DeliveryZoneMapTests(BaseCase):
     """La zone (et donc le tarif) suit le point de livraison placé sur la carte."""
