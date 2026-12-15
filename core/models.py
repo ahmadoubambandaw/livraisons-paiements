@@ -61,6 +61,10 @@ class DeliveryZone(models.Model):
     name = models.CharField(max_length=120, unique=True)
     fee = models.DecimalField(max_digits=12, decimal_places=0, validators=[MinValueValidator(2000)])
     is_active = models.BooleanField(default=True)
+    # Zone sur la carte : un cercle (centre + rayon). Facultatif : sans cercle, la zone se choisit à la main.
+    center_latitude = models.FloatField(null=True, blank=True)
+    center_longitude = models.FloatField(null=True, blank=True)
+    radius_km = models.FloatField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

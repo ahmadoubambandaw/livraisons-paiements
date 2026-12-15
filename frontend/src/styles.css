@@ -1831,3 +1831,10 @@ body:has(.driver) { background: #F5F8F5; }
 .tracking-proof img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid #E2ECE4; }
 .items-photo-preview { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .items-photo-preview img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(127,127,127,.25); }
+
+/* Lien carte ↔ zones */
+.zone-detected { display: flex; align-items: center; gap: 8px; margin: 4px 0; padding: 10px 12px; border: 1px solid #BFE3CF; border-radius: 10px; background: #EEF8F2; color: #17503A; font-size: 13px; }
+.zone-detected svg { flex: none; color: #17805A; }
+.leaflet-tooltip.zone-tooltip { padding: 3px 8px; border: 0; border-radius: 6px; background: rgba(23, 80, 58, .88); color: #fff; font-size: 11px; font-weight: 600; box-shadow: none; }
+.leaflet-tooltip.zone-tooltip::before { display: none; }
+.zone-map-fields { display: grid; gap: 10px; }

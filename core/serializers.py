@@ -118,7 +118,7 @@ class PublicOrderSerializer(serializers.Serializer):
     items_description = serializers.CharField(max_length=1000, trim_whitespace=True, required=False, allow_blank=True)
     items_photo = serializers.ImageField(required=False)
     delivery_zone = serializers.PrimaryKeyRelatedField(
-        queryset=DeliveryZone.objects.filter(is_active=True)
+        queryset=DeliveryZone.objects.filter(is_active=True), required=False, allow_null=True
     )
 
     def validate_items_photo(self, image):
@@ -131,6 +131,8 @@ class PublicOrderSerializer(serializers.Serializer):
             digits = ''.join(ch for ch in data[field] if ch.isdigit())
             if not 7 <= len(digits) <= 15:
                 raise serializers.ValidationError({field: 'Saisissez un numéro de téléphone valide.'})
+        data['delivery_zone'] = resolve_delivery_zone(
+            data.get('delivery_zone'), data['dropoff_latitude'], data['dropoff_longitude'])
         return data
 
 
@@ -151,12 +153,42 @@ class PickupLocationSerializer(serializers.ModelSerializer):
         return value
 
 
+def resolve_delivery_zone(chosen, latitude, longitude):
+    """La zone (donc le tarif) suit le point de livraison sur la carte.
+
+    - le point est dans le cercle d'une zone : cette zone s'applique, quel que soit le choix envoyé ;
+    - sinon, une zone sans cercle choisie à la main est acceptée ;
+    - sinon, l'adresse est hors des zones desservies.
+    """
+    detected = dispatch.zone_for_point(latitude, longitude)
+    if detected:
+        return detected
+    if chosen and chosen.radius_km is None:
+        return chosen
+    if chosen or DeliveryZone.objects.filter(is_active=True, radius_km__isnull=False).exists():
+        raise serializers.ValidationError(
+            {'delivery_zone': 'Ce point de livraison est en dehors de nos zones desservies.'})
+    raise serializers.ValidationError({'delivery_zone': 'Choisissez une zone de livraison.'})
+
+
 class DeliveryZoneSerializer(serializers.ModelSerializer):
     fee = serializers.IntegerField(min_value=2000)
+    center_latitude = serializers.FloatField(min_value=-90, max_value=90, required=False, allow_null=True)
+    center_longitude = serializers.FloatField(min_value=-180, max_value=180, required=False, allow_null=True)
+    radius_km = serializers.FloatField(min_value=0.1, max_value=100, required=False, allow_null=True)
 
     class Meta:
         model = DeliveryZone
-        fields = ['id', 'name', 'fee', 'is_active']
+        fields = ['id', 'name', 'fee', 'is_active', 'center_latitude', 'center_longitude', 'radius_km']
+
+    def validate(self, data):
+        keys = ('center_latitude', 'center_longitude', 'radius_km')
+        merged = {k: data.get(k, getattr(self.instance, k, None)) for k in keys}
+        filled = [merged[k] is not None for k in keys]
+        if any(filled) and not all(filled):
+            raise serializers.ValidationError(
+                {'radius_km': 'Placez le centre de la zone sur la carte et indiquez son rayon, ou laissez les deux vides.'})
+        return data
 
     def validate_name(self, value):
         value = value.strip()

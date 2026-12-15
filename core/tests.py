@@ -803,3 +803,56 @@ class ResetSuperuserCommandTests(APITestCase):
         user = User.objects.get(username='boss')
         self.assertTrue(user.check_password('NouveauMdp2026!'))
         self.assertTrue(user.is_active and user.is_superuser and user.is_staff)
+
+
+class DeliveryZoneMapTests(BaseCase):
+    """La zone (et donc le tarif) suit le point de livraison placé sur la carte."""
+    public_order_payload = AutomaticDispatchTests.public_order_payload
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()  # remet à zéro la limite de 5 commandes publiques par heure
+        # self.zone « Dakar » (2000) : grand cercle ; Plateau (3000) : petit cercle inclus dedans.
+        self.zone.center_latitude, self.zone.center_longitude, self.zone.radius_km = 14.72, -17.46, 15
+        self.zone.save()
+        self.plateau = DeliveryZone.objects.create(name='Plateau', fee=3000, center_latitude=14.668,
+                                                   center_longitude=-17.433, radius_km=1.5)
+
+    def post(self, **changes):
+        payload = {**self.public_order_payload(), **changes}
+        return self.client.post('/api/public/orders/', payload, format='json')
+
+    def test_zone_is_detected_from_dropoff_point_without_choice(self):
+        response = self.post(delivery_zone=None, dropoff_latitude=14.669, dropoff_longitude=-17.434)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['delivery_zone'], 'Plateau')  # le plus petit cercle gagne
+        self.assertEqual(response.data['amount'], 3000)
+
+    def test_map_overrides_a_cheaper_zone_chosen_by_hand(self):
+        response = self.post(delivery_zone=self.zone.pk, dropoff_latitude=14.669, dropoff_longitude=-17.434)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(Order.objects.get(pk=response.data['id']).delivery_zone, self.plateau)
+
+    def test_point_outside_every_zone_is_refused(self):
+        response = self.post(dropoff_latitude=14.79, dropoff_longitude=-16.93)  # Thiès
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('en dehors', str(response.data['delivery_zone']))
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_zone_without_circle_can_still_be_chosen_by_hand(self):
+        hors = DeliveryZone.objects.create(name='Hors Dakar', fee=5000)
+        response = self.post(delivery_zone=hors.pk, dropoff_latitude=14.79, dropoff_longitude=-16.93)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['amount'], 5000)
+
+    def test_admin_must_give_both_center_and_radius(self):
+        self.client.force_authenticate(self.admin)
+        response = self.client.post('/api/delivery-zones/', {'name': 'Pikine', 'fee': 2500,
+                                                             'center_latitude': 14.75}, format='json')
+        self.assertEqual(response.status_code, 400)
+        response = self.client.post('/api/delivery-zones/', {'name': 'Pikine', 'fee': 2500, 'center_latitude': 14.75,
+                                                             'center_longitude': -17.39, 'radius_km': 3}, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        zones = {z['name']: z for z in self.client.get('/api/delivery-zones/').data}
+        self.assertEqual(zones['Pikine']['radius_km'], 3)

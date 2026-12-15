@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, PackageCheck, Send } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, MapPinned, PackageCheck, Send } from 'lucide-react';
 import { api } from '../api';
 import { ErrorNote, Field, money, useLoad } from '../ui';
-import MapPicker from '../MapPicker';
-import { reverseGeocode, searchAddresses } from '../geocoding';
+import AddressPicker from '../AddressPicker';
+import { hasCircle, zoneForPoint } from '../zones';
 
 const EMPTY = {
   pickup_name: '', pickup_phone: '', pickup_address: '',
@@ -11,18 +11,14 @@ const EMPTY = {
   items_description: '', delivery_zone: '',
 };
 
+const validPoint = (p) => p && p.latitude !== '' && p.longitude !== '' && p.latitude != null && p.longitude != null
+  && Number.isFinite(Number(p.latitude)) && Number.isFinite(Number(p.longitude));
+
 export default function PublicOrder({ onBack }) {
   const [form, setForm] = useState(EMPTY);
   const [zones, , zonesError] = useLoad('/delivery-zones/');
   const [pickup, setPickup] = useState(null);
   const [dropoff, setDropoff] = useState(null);
-  const [suggestions, setSuggestions] = useState([]);
-  const [searching, setSearching] = useState(false);
-  const [suggestionError, setSuggestionError] = useState('');
-  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
-  const [addressSelected, setAddressSelected] = useState(false);
-  const [manualAddressForPoint, setManualAddressForPoint] = useState(false);
-  const [geocodeError, setGeocodeError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [order, setOrder] = useState(null);
@@ -36,85 +32,21 @@ export default function PublicOrder({ onBack }) {
     return () => URL.revokeObjectURL(url);
   }, [itemsPhoto]);
   const activeFields = useRef(null);
-  const reverseRequest = useRef(0);
   const set = (key) => (event) => setForm((value) => ({ ...value, [key]: event.target.value }));
-  const hasPickup = pickup?.latitude !== undefined && pickup.latitude !== ''
-    && pickup?.longitude !== undefined && pickup.longitude !== ''
-    && Number.isFinite(Number(pickup.latitude)) && Number.isFinite(Number(pickup.longitude));
-  const hasDropoff = dropoff?.latitude !== undefined && dropoff.latitude !== ''
-    && dropoff?.longitude !== undefined && dropoff.longitude !== ''
-    && Number.isFinite(Number(dropoff.latitude)) && Number.isFinite(Number(dropoff.longitude));
+  const setValue = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
+  const hasPickup = validPoint(pickup);
+  const hasDropoff = validPoint(dropoff);
 
+  /* Lien carte ↔ zones : la zone (et donc le tarif) suit le point de livraison. */
+  const mapZones = useMemo(() => (zones || []).filter(hasCircle), [zones]);
+  const manualZones = useMemo(() => (zones || []).filter((zone) => !hasCircle(zone)), [zones]);
+  const detectedZone = useMemo(() => zoneForPoint(zones, hasDropoff ? dropoff : null), [zones, dropoff, hasDropoff]);
+  const outsideZones = hasDropoff && !detectedZone && mapZones.length > 0 && manualZones.length === 0;
   useEffect(() => {
-    const query = form.pickup_address.trim();
-    if (addressSelected || query.length < 3) {
-      setSuggestions([]);
-      setSearching(false);
-      setSuggestionError('');
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setSearching(true);
-      setSuggestionError('');
-      try {
-        setSuggestions(await searchAddresses(query, controller.signal));
-        setSuggestionsOpen(true);
-      } catch (e) {
-        if (!controller.signal.aborted) setSuggestionError(e.message);
-      } finally {
-        if (!controller.signal.aborted) setSearching(false);
-      }
-    }, 350);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [form.pickup_address, addressSelected]);
-
-  const updatePickupFromMap = async (point) => {
-    const requestId = ++reverseRequest.current;
-    setPickup(point);
-    setManualAddressForPoint(false);
-    setForm((value) => ({ ...value, pickup_address: '' }));
-    setAddressSelected(true);
-    setSuggestions([]);
-    setGeocodeError('');
-    setError('');
-    try {
-      const address = await reverseGeocode(point.latitude, point.longitude);
-      if (requestId === reverseRequest.current) {
-        setForm((value) => ({ ...value, pickup_address: address }));
-      }
-    } catch (e) {
-      if (requestId === reverseRequest.current) {
-        setManualAddressForPoint(true);
-        setGeocodeError(e.message);
-      }
-    }
-  };
-
-  const selectSuggestion = (place) => {
-    reverseRequest.current += 1;
-    setPickup({ latitude: place.latitude, longitude: place.longitude });
-    setManualAddressForPoint(false);
-    setForm((value) => ({ ...value, pickup_address: place.label }));
-    setAddressSelected(true);
-    setSuggestions([]);
-    setSuggestionsOpen(false);
-    setGeocodeError('');
-    setError('');
-  };
-
-  const changePickupAddress = (event) => {
-    reverseRequest.current += 1;
-    if (!manualAddressForPoint) setPickup(null);
-    setForm((value) => ({ ...value, pickup_address: event.target.value }));
-    setAddressSelected(false);
-    setSuggestionsOpen(true);
-    setGeocodeError('');
-  };
+    if (detectedZone) setForm((value) => ({ ...value, delivery_zone: String(detectedZone.id) }));
+    else setForm((value) => (manualZones.some((zone) => String(zone.id) === value.delivery_zone) ? value : { ...value, delivery_zone: '' }));
+  }, [detectedZone, manualZones]);
+  const selectedZone = (zones || []).find((zone) => zone.id === Number(form.delivery_zone));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -162,6 +94,12 @@ export default function PublicOrder({ onBack }) {
       setError("Placez le point de livraison sur la carte avant de continuer.");
       return;
     }
+    if (step === 1 && !selectedZone) {
+      setError(outsideZones
+        ? 'Ce point de livraison est en dehors de nos zones desservies.'
+        : 'Choisissez la zone de livraison avant de continuer.');
+      return;
+    }
     setError('');
     setStep((current) => Math.min(current + 1, 2));
   };
@@ -202,60 +140,44 @@ export default function PublicOrder({ onBack }) {
               <legend>Point d’enlèvement</legend>
               <Field label="Nom de la boutique ou de l’expéditeur"><input required maxLength={150} value={form.pickup_name} onChange={set('pickup_name')} /></Field>
               <Field label="Téléphone de l’expéditeur"><input required type="tel" inputMode="tel" autoComplete="tel" value={form.pickup_phone} onChange={set('pickup_phone')} /></Field>
-              <Field label="Adresse d’enlèvement" hint="Saisissez une adresse et choisissez une suggestion pour placer le point sur la carte.">
-                <div className="pickup-address-control" onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) setSuggestionsOpen(false);
-                }}>
-                  <textarea
-                    required
-                    maxLength={1000}
-                    rows={2}
-                    value={form.pickup_address}
-                    onChange={changePickupAddress}
-                    onFocus={() => setSuggestionsOpen(true)}
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-expanded={suggestionsOpen && suggestions.length > 0}
-                    aria-controls="pickup-address-suggestions"
-                  />
-                  {suggestionsOpen && suggestions.length > 0 && <ul id="pickup-address-suggestions" className="pickup-address-suggestions" role="listbox">
-                    {suggestions.map((place) => <li key={`${place.latitude},${place.longitude},${place.label}`}>
-                      <button type="button" role="option" aria-selected="false" onClick={() => selectSuggestion(place)}>
-                        <span>{place.label}</span>
-                      </button>
-                    </li>)}
-                  </ul>}
-                </div>
-                {searching && <span className="hint" role="status">Recherche d’adresses…</span>}
-                {suggestionError && <span className="pickup-address-error" role="alert">{suggestionError}</span>}
-                {geocodeError && <span className="pickup-address-error" role="alert">{geocodeError}</span>}
-                <span className="hint">Suggestions par Photon · données OpenStreetMap.</span>
-              </Field>
-              <MapPicker label="Point d’enlèvement sur la carte" value={hasPickup ? pickup : null} onChange={updatePickupFromMap} />
+              <AddressPicker
+                id="pickup-address"
+                label="Adresse d’enlèvement"
+                mapLabel="Point d’enlèvement sur la carte"
+                address={form.pickup_address}
+                onAddress={setValue('pickup_address')}
+                point={hasPickup ? pickup : null}
+                onPoint={(point) => { setPickup(point); setError(''); }}
+              />
+              <span className="hint">Suggestions par Photon · données OpenStreetMap.</span>
               {error && <p className="public-order-error" role="alert">{error}</p>}
             </fieldset>}
             {step === 1 && <fieldset ref={activeFields}>
               <legend>Coordonnées du destinataire</legend>
               <Field label="Nom du destinataire"><input required maxLength={150} value={form.customer_name} onChange={set('customer_name')} /></Field>
               <Field label="Téléphone du destinataire"><input required type="tel" inputMode="tel" value={form.customer_phone} onChange={set('customer_phone')} /></Field>
-              <Field label="Adresse de livraison"><textarea required maxLength={1000} rows={2} value={form.customer_address} onChange={(event) => {
-                setDropoff(null);
-                setForm((value) => ({ ...value, customer_address: event.target.value }));
-              }} /></Field>
-              <MapPicker
-                label="Point de livraison sur la carte"
-                value={hasDropoff ? dropoff : null}
-                onChange={(point) => { setDropoff(point); setError(''); }}
+              <AddressPicker
+                id="dropoff-address"
+                label="Adresse de livraison"
+                mapLabel="Point de livraison sur la carte"
+                address={form.customer_address}
+                onAddress={setValue('customer_address')}
+                point={hasDropoff ? dropoff : null}
+                onPoint={(point) => { setDropoff(point); setError(''); }}
+                zones={mapZones}
+                highlight={detectedZone?.id ?? null}
               />
               {error && <p className="public-order-error" role="alert">{error}</p>}
-              <Field label="Zone de livraison">
-                <select required value={form.delivery_zone} onChange={set('delivery_zone')}>
-                  <option value="">Choisir une zone</option>
-                  {(zones || []).map((zone) => <option key={zone.id} value={zone.id}>{zone.name} · {money(zone.fee)}</option>)}
-                </select>
-              </Field>
               <ErrorNote>{zonesError}</ErrorNote>
               {zones && zones.length === 0 && <p className="public-order-error">Les zones de livraison ne sont pas encore configurées. Contactez l’équipe avant de passer commande.</p>}
+              {detectedZone && <p className="zone-detected" role="status"><MapPinned size={17} /><span>Zone détectée : <b>{detectedZone.name}</b> · livraison {money(detectedZone.fee)}</span></p>}
+              {outsideZones && <p className="public-order-error" role="alert">Ce point est en dehors de nos zones de livraison (cercles sur la carte). Déplacez le repère ou contactez l’équipe.</p>}
+              {!detectedZone && manualZones.length > 0 && <Field label="Zone de livraison" hint={mapZones.length ? 'Ce point est hors des zones dessinées : choisissez une zone dans la liste.' : 'Placez le point, puis choisissez la zone.'}>
+                <select required value={form.delivery_zone} onChange={set('delivery_zone')}>
+                  <option value="">Choisir une zone</option>
+                  {manualZones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name} · {money(zone.fee)}</option>)}
+                </select>
+              </Field>}
             </fieldset>}
             {step === 2 && <fieldset ref={activeFields}>
               <legend>Contenu et paiement</legend>
@@ -264,14 +186,14 @@ export default function PublicOrder({ onBack }) {
                 <input key={itemsPhoto ? "photo" : "empty"} type="file" accept="image/*" capture="environment" onChange={(event) => setItemsPhoto(event.target.files?.[0] || null)} />
                 {itemsPhotoUrl && <span className="items-photo-preview"><img src={itemsPhotoUrl} alt="Aperçu du colis" /><button type="button" className="btn link" onClick={() => setItemsPhoto(null)}>Retirer la photo</button></span>}
               </Field>
-              {form.delivery_zone && <p className="muted"><b>À payer par QR (tarif de livraison) : {money(zones?.find((zone) => zone.id === Number(form.delivery_zone))?.fee || 0)}</b></p>}
+              {selectedZone && <p className="muted"><b>À payer par QR · livraison {selectedZone.name} : {money(selectedZone.fee)}</b></p>}
             </fieldset>}
             {step === 2 && <ErrorNote>{error}</ErrorNote>}
             <div className="public-order-actions">
               {step > 0 && <button type="button" className="public-order-previous" onClick={() => { setError(''); setStep((current) => current - 1); }}><ArrowLeft size={16} />Précédent</button>}
               {step < 2
                 ? <button type="button" className="btn primary big" onClick={continueStep}>Continuer <ArrowRight size={17} /></button>
-                : <button className="btn primary big" disabled={busy || !hasPickup || !hasDropoff || !zones?.length}>{busy ? 'Enregistrement…' : <>Demander une livraison <Send size={17} /></>}</button>}
+                : <button className="btn primary big" disabled={busy || !hasPickup || !hasDropoff || !selectedZone}>{busy ? 'Enregistrement…' : <>Demander une livraison <Send size={17} /></>}</button>}
             </div>
             {step === 0 && <small className="public-order-disclaimer">Votre position est utilisée uniquement pour rechercher un livreur proche du point d’enlèvement.</small>}
           </form>
