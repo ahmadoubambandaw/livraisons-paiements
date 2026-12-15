@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { MapPin } from 'lucide-react';
 import { api } from '../api';
 import { useLoad, useToast, PageHead, Field, Skeleton, ErrorNote } from '../ui';
-import MapPicker from '../MapPicker';
+import AddressPicker from '../AddressPicker';
 
 const EMPTY = { name: '', phone: '', address: '', latitude: '', longitude: '' };
 
@@ -72,11 +72,15 @@ export default function PickupLocation() {
             <legend>Lieu d’enlèvement</legend>
             <Field label="Nom du lieu"><input required maxLength={150} value={form.name} onChange={set('name')} placeholder="Ex. Boutique principale" /></Field>
             <Field label="Téléphone de contact (facultatif)"><input type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} /></Field>
-            <Field label="Adresse"><textarea required rows={2} maxLength={1000} value={form.address} onChange={set('address')} placeholder="Quartier, rue et repère" /></Field>
-            <MapPicker
-              label="Emplacement du point de collecte"
-              value={hasPoint ? { latitude: form.latitude, longitude: form.longitude } : null}
-              onChange={({ latitude, longitude }) => setForm((value) => ({ ...value, latitude: String(latitude), longitude: String(longitude) }))}
+            <AddressPicker
+              id="pickup-location"
+              label="Adresse"
+              mapLabel="Emplacement du point de collecte"
+              hint="Tapez l’adresse et choisissez une suggestion, touchez la carte ou utilisez « Ma position »."
+              address={form.address}
+              onAddress={(address) => setForm((value) => ({ ...value, address }))}
+              point={hasPoint ? { latitude: Number(form.latitude), longitude: Number(form.longitude) } : null}
+              onPoint={({ latitude, longitude }) => setForm((value) => ({ ...value, latitude: String(latitude), longitude: String(longitude) }))}
             />
           </fieldset>
           <ErrorNote>{error}</ErrorNote>
