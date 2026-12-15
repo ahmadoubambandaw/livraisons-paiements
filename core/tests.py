@@ -864,3 +864,30 @@ class DeliveryZoneMapTests(BaseCase):
         self.assertEqual(response.status_code, 201, response.data)
         zones = {z['name']: z for z in self.client.get('/api/delivery-zones/').data}
         self.assertEqual(zones['Pikine']['radius_km'], 3)
+
+
+class LoginViewTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('Bamba', password='MotDePasse2026!', role=User.Role.ADMIN)
+
+    def test_pending_account_gets_clear_message(self):
+        self.user.is_active = False
+        self.user.save()
+        r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'MotDePasse2026!'}, format='json')
+        self.assertEqual(r.status_code, 403)
+        self.assertIn('attente de validation', r.data['detail'])
+
+    def test_pending_account_with_wrong_password_reveals_nothing(self):
+        self.user.is_active = False
+        self.user.save()
+        r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'mauvais-mdp-123'}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_login_ignores_case_and_spaces(self):
+        r = self.client.post('/api/auth/login/', {'username': ' bamba ', 'password': 'MotDePasse2026!'}, format='json')
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('token', r.data)
+
+    def test_wrong_password_rejected(self):
+        r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'faux-faux-faux'}, format='json')
+        self.assertEqual(r.status_code, 400)

@@ -10,6 +10,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.authtoken.models import Token
+from rest_framework.authtoken.views import ObtainAuthToken
 
 from . import assistant, dispatch, services
 from .dispatch import process_dispatch
@@ -90,6 +92,25 @@ def _public_tracking_data(order):
             salt='public-tracking-live',
         ),
     }
+
+
+class LoginView(ObtainAuthToken):
+    """Connexion par jeton ; distingue un compte en attente de validation d'un mauvais mot de passe."""
+
+    def post(self, request, *args, **kwargs):
+        username = str(request.data.get('username', '')).strip()
+        password = str(request.data.get('password', ''))
+        user = User.objects.filter(username__iexact=username).first() if username else None
+        if user and not user.is_active and user.check_password(password):
+            return Response({'detail': 'Votre compte est en attente de validation par l’administration. '
+                                       'Vous pourrez vous connecter dès son activation.', 'code': 'pending'},
+                            status=status.HTTP_403_FORBIDDEN)
+        # Identifiant insensible aux majuscules et aux espaces autour.
+        serializer = self.get_serializer(data={'username': user.username if user else username, 'password': password},
+                                         context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        token, _ = Token.objects.get_or_create(user=serializer.validated_data['user'])
+        return Response({'token': token.key})
 
 
 class AccountRegistrationView(APIView):

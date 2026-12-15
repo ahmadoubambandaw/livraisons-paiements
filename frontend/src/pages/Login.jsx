@@ -27,7 +27,12 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
         return;
       }
       onDone();
-    } catch { clearToken(); setErr("Identifiant ou mot de passe incorrect. Vérifiez la saisie, ou demandez à l'administrateur de réinitialiser votre accès."); }
+    } catch (x) {
+      clearToken();
+      const msg = x?.message || '';
+      setErr(/attente de validation|injoignable|redémarre/.test(msg) ? msg
+        : "Identifiant ou mot de passe incorrect. Vérifiez la saisie, ou demandez à l'administrateur de réinitialiser votre accès.");
+    }
     finally { setBusy(false); }
   };
 

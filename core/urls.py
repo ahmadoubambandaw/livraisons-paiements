@@ -1,5 +1,4 @@
 from django.urls import include, path
-from rest_framework.authtoken.views import obtain_auth_token
 from rest_framework.routers import DefaultRouter
 
 from . import views
@@ -15,7 +14,7 @@ router.register('transactions', views.TransactionViewSet)
 router.register('audit-logs', views.AuditLogViewSet)
 
 urlpatterns = [
-    path('auth/login/', obtain_auth_token),
+    path('auth/login/', views.LoginView.as_view()),
     path('auth/register/', views.AccountRegistrationView.as_view()),
     path('tracking/', views.PublicTrackingView.as_view()),
     path('tracking/live/', views.PublicTrackingLiveView.as_view()),
