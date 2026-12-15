@@ -782,3 +782,24 @@ class DeliveryZoneTariffTests(BaseCase):
         order.refresh_from_db()
         self.assertIsNone(order.driver_id)
         self.assertEqual(order.delivery_status, Order.DeliveryStatus.CREATED)
+
+
+class ResetSuperuserCommandTests(APITestCase):
+    def test_does_nothing_without_flag(self):
+        from django.core.management import call_command
+        with patch.dict('os.environ', {'DJANGO_SUPERUSER_USERNAME': 'boss',
+                                       'DJANGO_SUPERUSER_PASSWORD': 'NouveauMdp2026!'}, clear=False):
+            import os
+            os.environ.pop('DJANGO_SUPERUSER_RESET', None)
+            call_command('reset_superuser')
+        self.assertFalse(User.objects.filter(username='boss').exists())
+
+    def test_resets_existing_superuser_password(self):
+        from django.core.management import call_command
+        User.objects.create_superuser('boss', password='AncienMdp2026!')
+        with patch.dict('os.environ', {'DJANGO_SUPERUSER_RESET': '1', 'DJANGO_SUPERUSER_USERNAME': 'boss',
+                                       'DJANGO_SUPERUSER_PASSWORD': 'NouveauMdp2026!'}):
+            call_command('reset_superuser')
+        user = User.objects.get(username='boss')
+        self.assertTrue(user.check_password('NouveauMdp2026!'))
+        self.assertTrue(user.is_active and user.is_superuser and user.is_staff)
