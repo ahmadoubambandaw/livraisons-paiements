@@ -2,7 +2,7 @@ from datetime import timedelta
 from io import BytesIO
 from urllib.parse import parse_qs
 from django.utils import timezone
-from django.test import override_settings
+from django.test import TransactionTestCase, override_settings
 from rest_framework.test import APITestCase
 from unittest.mock import patch
 
@@ -891,3 +891,21 @@ class LoginViewTests(APITestCase):
     def test_wrong_password_rejected(self):
         r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'faux-faux-faux'}, format='json')
         self.assertEqual(r.status_code, 400)
+
+
+class DispatchTransactionTests(TransactionTestCase):
+    """PostgreSQL refuse SELECT ... FOR UPDATE hors transaction (SQLite l'ignore) : on le vérifie ici."""
+
+    def test_process_dispatch_runs_inside_a_transaction(self):
+        from django.db import transaction
+        from core import dispatch
+        seen = []
+        real_now = dispatch.timezone.now
+
+        def spy_now():
+            seen.append(transaction.get_autocommit())
+            return real_now()
+        with patch.object(dispatch.timezone, 'now', spy_now):
+            dispatch.process_dispatch()
+        self.assertTrue(seen)
+        self.assertFalse(seen[0], 'process_dispatch doit être exécuté dans transaction.atomic')

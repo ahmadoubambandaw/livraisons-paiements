@@ -32,7 +32,6 @@ def _distance_km(lat1, lon1, lat2, lon2):
     return 2 * radius * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
-@transaction.atomic
 def zone_for_point(latitude, longitude):
     """Zone active dont le cercle contient le point. Si plusieurs se chevauchent, la plus petite gagne."""
     from .models import DeliveryZone
@@ -45,6 +44,7 @@ def zone_for_point(latitude, longitude):
     return min(inside, key=lambda z: z.radius_km, default=None)
 
 
+@transaction.atomic
 def process_dispatch():
     now = timezone.now()
     stale_before = now - LOCATION_MAX_AGE
