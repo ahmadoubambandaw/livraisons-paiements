@@ -1151,3 +1151,138 @@ class TrackingDriverCardTests(BaseCase):
         order = self.order(2000)
         schedule_customer_notification(order, Order.DeliveryStatus.CREATED)
         self.assertFalse(order.notifications.exists())
+
+
+@override_settings(PAYTECH_API_KEY='pk_test', PAYTECH_API_SECRET='sk_test', PAYTECH_ENV='test',
+                   PUBLIC_APP_URL='https://site.example', PUBLIC_API_URL='https://api.example')
+class PayTechTests(BaseCase):
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+
+    def _paytech_response(self, body):
+        import json as _json
+        return BytesIO(_json.dumps(body).encode())
+
+    def _start(self, order, method='wave'):
+        with patch('core.paytech.urllib.request.urlopen') as urlopen:
+            urlopen.return_value = self._paytech_response(
+                {'success': 1, 'token': 'tok123', 'redirect_url': 'https://paytech.sn/payment/checkout/tok123'})
+            r = self.client.post('/api/public/orders/pay/', {'order_id': order.id, 'phone': self.cust.phone,
+                                                             'method': method}, format='json')
+        return r, urlopen
+
+    def _ipn(self, payment, event='sale_complete', price=None, secret='sk_test', **extra):
+        import hashlib, hmac as _hmac
+        price = str(int(payment.amount if price is None else price))
+        sig = _hmac.new(secret.encode(), f'{price}|{payment.reference}|pk_test'.encode(), hashlib.sha256).hexdigest()
+        data = {'type_event': event, 'ref_command': payment.reference, 'item_price': price,
+                'final_item_price': price, 'payment_method': 'Wave', 'client_phone': '770000000',
+                'token': payment.token, 'hmac_compute': sig, **extra}
+        with patch('core.paytech.urllib.request.urlopen') as urlopen:
+            urlopen.return_value = self._paytech_response({'success': 1})
+            return self.client.post('/api/payments/paytech/ipn/', data)  # formulaire, comme PayTech
+
+    def test_customer_gets_checkout_url_and_request_is_well_formed(self):
+        import json as _json
+        order = self.order(2000)
+        r, urlopen = self._start(order)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['checkout_url'], 'https://paytech.sn/payment/checkout/tok123')
+        req = urlopen.call_args.args[0]
+        body = _json.loads(req.data)
+        self.assertEqual(req.full_url, 'https://paytech.sn/api/payment/request-payment')
+        self.assertEqual(req.get_header('Api_key'), 'pk_test')
+        self.assertEqual((body['item_price'], body['currency'], body['target_payment'], body['env']),
+                         (2000, 'XOF', 'Wave', 'test'))
+        self.assertEqual(body['ipn_url'], 'https://api.example/api/payments/paytech/ipn/')
+        self.assertEqual(body['success_url'], f'https://site.example/?suivi={order.id}&paiement=ok')
+
+    def test_wrong_phone_cannot_start_payment(self):
+        order = self.order(2000)
+        r = self.client.post('/api/public/orders/pay/', {'order_id': order.id, 'phone': '779999999',
+                                                         'method': 'wave'}, format='json')
+        self.assertEqual(r.status_code, 404)
+
+    @override_settings(PAYTECH_API_KEY='', PAYTECH_API_SECRET='')
+    def test_disabled_without_keys(self):
+        order = self.order(2000)
+        r = self.client.post('/api/public/orders/pay/', {'order_id': order.id, 'phone': self.cust.phone,
+                                                         'method': 'wave'}, format='json')
+        self.assertEqual(r.status_code, 503)
+        t = self.client.post('/api/tracking/', {'order_id': order.id, 'phone': self.cust.phone}, format='json')
+        self.assertFalse(t.data['can_pay_online'])
+
+    def test_signed_notification_confirms_order_once(self):
+        from core.models import OnlinePayment
+        order = self.order(2000)
+        self._start(order)
+        payment = OnlinePayment.objects.get(order=order)
+        r = self._ipn(payment)
+        self.assertEqual((r.status_code, r.data['result']), (200, 'payé'))
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.CONFIRMED)
+        tx = Transaction.objects.get(provider_reference=payment.reference)
+        self.assertEqual((tx.status, tx.amount, tx.merchant_account.provider), ('matched', 2000, 'wave'))
+        self.assertNotIn('hmac_compute', tx.raw_payload)
+        again = self._ipn(payment)
+        self.assertEqual(again.data['result'], 'déjà traité')
+        self.assertEqual(Transaction.objects.count(), 1)
+
+    def test_forged_or_altered_notifications_are_rejected(self):
+        from core.models import OnlinePayment
+        order = self.order(2000)
+        self._start(order)
+        payment = OnlinePayment.objects.get(order=order)
+        self.assertEqual(self._ipn(payment, secret='devine').status_code, 403)
+        self.assertEqual(self._ipn(payment, price=100).data['result'], 'montant différent')
+        self.assertEqual(self._ipn(payment, hmac_compute='').status_code, 403)
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+
+    def test_cancelled_payment_leaves_order_unpaid(self):
+        from core.models import OnlinePayment
+        order = self.order(2000)
+        self._start(order)
+        payment = OnlinePayment.objects.get(order=order)
+        self.assertEqual(self._ipn(payment, event='sale_canceled').data['result'], 'annulé')
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+
+    def test_paytech_status_check_can_veto(self):
+        import hashlib, hmac as _hmac, json as _json
+        from core.models import OnlinePayment
+        order = self.order(2000)
+        self._start(order)
+        payment = OnlinePayment.objects.get(order=order)
+        sig = _hmac.new(b'sk_test', f'2000|{payment.reference}|pk_test'.encode(), hashlib.sha256).hexdigest()
+        with patch('core.paytech.urllib.request.urlopen') as urlopen:
+            urlopen.return_value = BytesIO(_json.dumps({'success': 1, 'status': 'canceled'}).encode())
+            r = self.client.post('/api/payments/paytech/ipn/', {
+                'type_event': 'sale_complete', 'ref_command': payment.reference, 'item_price': '2000',
+                'hmac_compute': sig})
+        self.assertEqual(r.data['result'], 'refusé par PayTech')
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+
+    def test_driver_can_open_payment_link_only_for_own_mission(self):
+        mine, other = self.order(2000, driver=self.d1), self.order(2000, driver=self.d2)
+        self.client.force_authenticate(self.d1)
+        with patch('core.paytech.urllib.request.urlopen') as urlopen:
+            urlopen.return_value = self._paytech_response(
+                {'success': 1, 'token': 't', 'redirect_url': 'https://paytech.sn/payment/checkout/t'})
+            ok = self.client.post(f'/api/orders/{mine.id}/payment-link/', {'method': 'orange_money'}, format='json')
+            ko = self.client.post(f'/api/orders/{other.id}/payment-link/', {'method': 'wave'}, format='json')
+        self.assertEqual(ok.status_code, 200, ok.data)
+        self.assertEqual(ko.status_code, 404)
+
+    def test_public_order_records_payment_choice(self):
+        r = self.client.post('/api/public/orders/', {
+            'pickup_name': 'Boutique', 'pickup_phone': '771234567', 'pickup_address': 'Médina',
+            'pickup_latitude': 14.68, 'pickup_longitude': -17.45,
+            'customer_name': 'Awa', 'customer_phone': '770000001', 'customer_address': 'Plateau',
+            'dropoff_latitude': 14.67, 'dropoff_longitude': -17.44, 'delivery_zone': self.zone.pk,
+            'payment_choice': 'online'}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Order.objects.get(pk=r.data['id']).payment_choice, 'online')

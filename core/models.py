@@ -124,8 +124,14 @@ class Order(models.Model):
     dropoff_longitude = models.FloatField(null=True, blank=True)
     driver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                on_delete=models.SET_NULL, related_name='missions')
+    class PaymentChoice(models.TextChoices):
+        ONLINE = 'online', 'En ligne à la commande'
+        ON_DELIVERY = 'on_delivery', 'À la livraison'
+
     payment_status = models.CharField(max_length=12, choices=PaymentStatus.choices,
                                       default=PaymentStatus.PENDING)
+    payment_choice = models.CharField(max_length=12, choices=PaymentChoice.choices,
+                                      default=PaymentChoice.ON_DELIVERY)
     delivery_status = models.CharField(max_length=12, choices=DeliveryStatus.choices,
                                        default=DeliveryStatus.CREATED)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
@@ -304,3 +310,29 @@ class DeliveryOffer(models.Model):
             models.UniqueConstraint(fields=['driver'], condition=Q(status='offered'),
                                     name='uniq_active_offer_per_driver'),
         ]
+
+
+class OnlinePayment(models.Model):
+    """Paiement Wave / Orange Money passé par PayTech. Confirmé seulement par une notification signée."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'En attente'
+        PAID = 'paid', 'Payé'
+        CANCELLED = 'cancelled', 'Annulé'
+
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name='online_payments')
+    reference = models.CharField(max_length=40, unique=True)  # ref_command envoyée à PayTech
+    token = models.CharField(max_length=120, blank=True)
+    method = models.CharField(max_length=20, choices=MerchantAccount.Provider.choices)
+    amount = models.DecimalField(max_digits=12, decimal_places=0)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    checkout_url = models.URLField(max_length=500, blank=True)
+    paid_with = models.CharField(max_length=60, blank=True)  # moyen annoncé par PayTech
+    payer_phone = models.CharField(max_length=30, blank=True)
+    requested_by = models.CharField(max_length=12, default='customer')  # customer / driver / admin
+    raw_notification = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']

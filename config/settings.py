@@ -158,6 +158,7 @@ REST_FRAMEWORK = {
         'driver_offer_response': '120/hour',
         'assistant_chat': '20/hour',
         'assistant_action': '30/hour',
+        'public_payment': '20/hour',
     },
 }
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
@@ -166,6 +167,11 @@ TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
 TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '')
 TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
 PUBLIC_APP_URL = os.environ.get('PUBLIC_APP_URL', '')
+# Paiement en ligne Wave / Orange Money via PayTech. Sans clés, les boutons « Payer » restent masqués.
+PAYTECH_API_KEY = os.environ.get('PAYTECH_API_KEY', '')
+PAYTECH_API_SECRET = os.environ.get('PAYTECH_API_SECRET', '')
+PAYTECH_ENV = 'prod' if os.environ.get('PAYTECH_ENV', 'test') == 'prod' else 'test'
+PUBLIC_API_URL = os.environ.get('PUBLIC_API_URL', '')  # ex. https://livraisons-api.onrender.com
 # SMS clients : désactivés, le client suit sa commande sur la page de suivi. Mettre 1 pour les réactiver.
 CUSTOMER_SMS_ENABLED = os.environ.get('CUSTOMER_SMS_ENABLED', '0') == '1'
 

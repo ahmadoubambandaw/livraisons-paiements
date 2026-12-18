@@ -120,6 +120,8 @@ class PublicOrderSerializer(serializers.Serializer):
     delivery_zone = serializers.PrimaryKeyRelatedField(
         queryset=DeliveryZone.objects.filter(is_active=True), required=False, allow_null=True
     )
+    payment_choice = serializers.ChoiceField(choices=Order.PaymentChoice.choices, required=False,
+                                             default=Order.PaymentChoice.ON_DELIVERY)
 
     def validate_items_photo(self, image):
         if image.size > MAX_DOC_SIZE:
@@ -487,7 +489,7 @@ class DriverOrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ['id', 'customer_name', 'customer_phone', 'customer_address', 'items_description', 'items_photo',
-                  'amount', 'payment_status', 'delivery_status', 'pickup_name', 'pickup_phone',
+                  'amount', 'payment_status', 'payment_choice', 'delivery_status', 'pickup_name', 'pickup_phone',
                   'pickup_address', 'pickup_latitude', 'pickup_longitude',
                   'dropoff_latitude', 'dropoff_longitude']
         read_only_fields = fields
@@ -526,6 +528,14 @@ class OrderReleaseSerializer(serializers.Serializer):
 
 class CustomerNotificationRetrySerializer(serializers.Serializer):
     notification_id = serializers.IntegerField(min_value=1)
+
+
+class OnlinePaymentStartSerializer(serializers.Serializer):
+    method = serializers.ChoiceField(choices=MerchantAccount.Provider.choices)
+
+
+class PublicPaymentSerializer(PublicTrackingSerializer):
+    method = serializers.ChoiceField(choices=MerchantAccount.Provider.choices)
 
 
 class PaymentClaimSerializer(serializers.Serializer):

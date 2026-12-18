@@ -36,3 +36,13 @@ services:
         sync: false
       - key: GEMINI_API_KEY          # assistant IA
         sync: false
+      - key: PAYTECH_API_KEY         # paiement Wave / Orange Money (paytech.sn)
+        sync: false
+      - key: PAYTECH_API_SECRET
+        sync: false
+      - key: PAYTECH_ENV             # vide = test ; mettre prod une fois le compte PayTech validé
+        sync: false
+      - key: PUBLIC_API_URL          # adresse de l'API, pour les notifications PayTech
+        value: https://livraisons-api.onrender.com
+      - key: PUBLIC_APP_URL          # site client, pour le retour après paiement
+        value: https://mellifluous-kitsune-f6e2c2.netlify.app

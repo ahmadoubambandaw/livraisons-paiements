@@ -18,6 +18,9 @@ const validPoint = (p) => p && p.latitude !== '' && p.longitude !== '' && p.lati
 export default function PublicOrder({ onBack }) {
   const [form, setForm] = useState(EMPTY);
   const [zones, , zonesError] = useLoad('/delivery-zones/');
+  const [payOptions] = useLoad('/public/payment-options/');
+  const [payWith, setPayWith] = useState('on_delivery');
+  const online = Boolean(payOptions?.online);
   const [pickup, setPickup] = useState(null);
   const [dropoff, setDropoff] = useState(null);
   const [error, setError] = useState('');
@@ -66,6 +69,7 @@ export default function PublicOrder({ onBack }) {
         pickup_longitude: Number(pickup.longitude),
         dropoff_latitude: Number(dropoff.latitude),
         dropoff_longitude: Number(dropoff.longitude),
+        payment_choice: online && payWith !== 'on_delivery' ? 'online' : 'on_delivery',
       }).forEach(([key, value]) => body.append(key, value));
       if (itemsPhoto) body.append('items_photo', itemsPhoto);
       const result = await api('/public/orders/', {
@@ -74,6 +78,14 @@ export default function PublicOrder({ onBack }) {
       });
       // Pas de SMS : on ouvre directement la page de suivi, qui affichera le livreur dès son attribution.
       rememberTracking(result.id, form.customer_phone);
+      if (online && payWith !== 'on_delivery') {
+        // Paiement immédiat : on part sur la page Wave / Orange Money ; en cas de souci, la page de suivi propose de réessayer.
+        try {
+          const pay = await api('/public/orders/pay/', { method: 'POST', body: { order_id: result.id, phone: form.customer_phone, method: payWith } });
+          location.assign(pay.checkout_url);
+          return;
+        } catch { /* on retombe sur la page de suivi */ }
+      }
       location.assign('/?suivi=' + result.id);
       setOrder(result);
     } catch (e) {
@@ -118,7 +130,7 @@ export default function PublicOrder({ onBack }) {
         <div className="public-order-intro">
           <span className="assistant-kicker">ÉTAPE {step + 1} SUR 3 · LIVRAISON</span>
           <h1>{step === 0 ? <>Où récupérer<br /><span>votre colis&nbsp;?</span></> : step === 1 ? <>À qui remettre<br /><span>votre colis&nbsp;?</span></> : <>Détails de<br /><span>l’envoi.</span></>}</h1>
-          <p>{step === 0 ? 'Indiquez le point de départ et placez-le sur la carte : il sert à trouver un livreur disponible à proximité.' : step === 1 ? 'Renseignez le destinataire et la zone de livraison.' : 'Décrivez le colis. Vous payez par QR uniquement le tarif de livraison de la zone choisie.'}</p>
+          <p>{step === 0 ? 'Indiquez le point de départ et placez-le sur la carte : il sert à trouver un livreur disponible à proximité.' : step === 1 ? 'Renseignez le destinataire et la zone de livraison.' : 'Décrivez le colis et choisissez comment payer le tarif de livraison de la zone.'}</p>
           <div className="assistant-privacy"><PackageCheck size={17} /><span>Le livreur doit accepter la course. Les paiements ne sont confirmés qu’après vérification d’une transaction réelle.</span></div>
         </div>
         {order ? (
@@ -190,14 +202,26 @@ export default function PublicOrder({ onBack }) {
                 <input key={itemsPhoto ? "photo" : "empty"} type="file" accept="image/*" capture="environment" onChange={(event) => setItemsPhoto(event.target.files?.[0] || null)} />
                 {itemsPhotoUrl && <span className="items-photo-preview"><img src={itemsPhotoUrl} alt="Aperçu du colis" /><button type="button" className="btn link" onClick={() => setItemsPhoto(null)}>Retirer la photo</button></span>}
               </Field>
-              {selectedZone && <p className="muted"><b>À payer par QR · livraison {selectedZone.name} : {money(selectedZone.fee)}</b></p>}
+              {selectedZone && <p className="muted"><b>Livraison {selectedZone.name} : {money(selectedZone.fee)}</b></p>}
+              {online ? (
+                <div className="pay-choice" role="radiogroup" aria-label="Paiement de la livraison">
+                  <span className="pay-choice-title">Comment voulez-vous payer ?</span>
+                  {[['wave', 'Payer maintenant avec Wave', 'wave'], ['orange_money', 'Payer maintenant avec Orange Money', 'om'], ['on_delivery', 'Payer à la livraison', 'later']].map(([value, label, tone]) => (
+                    <label key={value} className={'pay-option ' + tone + (payWith === value ? ' on' : '')}>
+                      <input type="radio" name="pay-with" value={value} checked={payWith === value} onChange={() => setPayWith(value)} />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                  <span className="hint">{payWith === 'on_delivery' ? 'Le livreur vous présentera un QR code Wave ou Orange Money à la remise du colis.' : 'Vous serez redirigé vers une page de paiement sécurisée, puis vers le suivi de votre commande.'}</span>
+                </div>
+              ) : selectedZone && <p className="hint">Paiement par QR code Wave ou Orange Money à la livraison.</p>}
             </fieldset>}
             {step === 2 && <ErrorNote>{error}</ErrorNote>}
             <div className="public-order-actions">
               {step > 0 && <button type="button" className="public-order-previous" onClick={() => { setError(''); setStep((current) => current - 1); }}><ArrowLeft size={16} />Précédent</button>}
               {step < 2
                 ? <button type="button" className="btn primary big" onClick={continueStep}>Continuer <ArrowRight size={17} /></button>
-                : <button className="btn primary big" disabled={busy || !hasPickup || !hasDropoff || !selectedZone}>{busy ? 'Enregistrement…' : <>Demander une livraison <Send size={17} /></>}</button>}
+                : <button className="btn primary big" disabled={busy || !hasPickup || !hasDropoff || !selectedZone}>{busy ? 'Enregistrement…' : online && payWith !== 'on_delivery' ? <>Commander et payer {selectedZone ? money(selectedZone.fee) : ''} <Send size={17} /></> : <>Demander une livraison <Send size={17} /></>}</button>}
             </div>
             {step === 0 && <small className="public-order-disclaimer">Votre position est utilisée uniquement pour rechercher un livreur proche du point d’enlèvement.</small>}
           </form>

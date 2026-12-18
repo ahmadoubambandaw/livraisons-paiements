@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import transaction as db_transaction
 from django.db.models import Sum
 from django.core import signing
@@ -13,7 +14,7 @@ from rest_framework.views import APIView
 from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
 
-from . import assistant, dispatch, services
+from . import assistant, dispatch, paytech, services
 from .dispatch import process_dispatch
 from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryOffer,
                      DeliveryZone, DriverDocument, MerchantAccount, Order, PickupLocation,
@@ -32,7 +33,8 @@ from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatus
                           PickupLocationSerializer,
                           PublicFeedbackSerializer, PublicOrderCancelSerializer, PublicOrderSerializer,
                           CustomerFeedbackSerializer, PublicTrackingLiveSerializer,
-                          CustomerNotificationRetrySerializer, CustomerNotificationSerializer)
+                          CustomerNotificationRetrySerializer, CustomerNotificationSerializer,
+                          OnlinePaymentStartSerializer, PublicPaymentSerializer)
 
 T, O = Transaction.Status, Order.PaymentStatus
 
@@ -67,6 +69,11 @@ def _public_tracking_data(order):
         'items_photo': order.items_photo.url if order.items_photo else None,
         'delivery_status': order.delivery_status,
         'payment_status': order.payment_status,
+        'payment_choice': order.payment_choice,
+        'amount': order.amount,
+        'can_pay_online': (paytech.is_configured()
+                           and order.payment_status in (O.PENDING, O.TO_CHECK)
+                           and order.delivery_status != Order.DeliveryStatus.CANCELLED),
         'created_at': order.created_at,
         'can_cancel': order.delivery_status in (
             Order.DeliveryStatus.CREATED,
@@ -294,6 +301,71 @@ class PublicOrderFeedbackView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 
+def _app_url():
+    if settings.PUBLIC_APP_URL:
+        return settings.PUBLIC_APP_URL.rstrip('/')
+    https = [o for o in settings.CORS_ALLOWED_ORIGINS if o.startswith('https://')]
+    return (https or settings.CORS_ALLOWED_ORIGINS or ['http://localhost:5173'])[0].rstrip('/')
+
+
+def _start_online_payment(request, order, method, requested_by):
+    if settings.PUBLIC_API_URL:
+        ipn_url = settings.PUBLIC_API_URL.rstrip('/') + '/api/payments/paytech/ipn/'
+    else:
+        ipn_url = request.build_absolute_uri('/api/payments/paytech/ipn/')
+    back = f'{_app_url()}/?suivi={order.pk}'
+    try:
+        payment = paytech.start_checkout(order, method, ipn_url=ipn_url, requested_by=requested_by,
+                                         success_url=back + '&paiement=ok',
+                                         cancel_url=back + '&paiement=annule')
+    except paytech.PayTechError as exc:
+        return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE
+                        if not paytech.is_configured() or 'injoignable' in str(exc) or 'répondu' in str(exc)
+                        else status.HTTP_400_BAD_REQUEST)
+    services.audit(request.user if request.user.is_authenticated else None, 'payment.online.started',
+                   order, reference=payment.reference, method=method, by=requested_by)
+    return Response({'checkout_url': payment.checkout_url, 'reference': payment.reference,
+                     'amount': payment.amount, 'method': method})
+
+
+class PublicPaymentView(APIView):
+    """Le client ouvre la page de paiement Wave / Orange Money de sa commande."""
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_payment'
+
+    def post(self, request):
+        s = PublicPaymentSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        order = _verified_public_order(s.validated_data)
+        if not order:
+            return Response({'detail': 'Commande introuvable avec ce numéro.'}, status=status.HTTP_404_NOT_FOUND)
+        return _start_online_payment(request, order, s.validated_data['method'], 'customer')
+
+
+class PaymentOptionsView(APIView):
+    """Indique au site public si le paiement en ligne est disponible."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        return Response({'online': paytech.is_configured(), 'methods': ['wave', 'orange_money']})
+
+
+class PayTechNotificationView(APIView):
+    """Notification de paiement (IPN) envoyée par PayTech. Seule preuve acceptée d'un paiement en ligne."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+    def post(self, request):
+        data = {k: (v[0] if isinstance(v, list) and len(v) == 1 else v)
+                for k, v in (request.data.lists() if hasattr(request.data, 'lists') else request.data.items())}
+        result = paytech.handle_notification(data)
+        code = status.HTTP_403_FORBIDDEN if result == 'signature invalide' else status.HTTP_200_OK
+        return Response({'result': result}, status=code)
+
+
 class PublicOrderView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
@@ -321,6 +393,7 @@ class PublicOrderView(APIView):
                 pickup_longitude=values['pickup_longitude'],
                 dropoff_latitude=values.get('dropoff_latitude'),
                 dropoff_longitude=values.get('dropoff_longitude'),
+                payment_choice=values.get('payment_choice', Order.PaymentChoice.ON_DELIVERY),
             )
             services.audit(None, 'order.created.public', order, amount=str(order.amount),
                            delivery_zone=order.delivery_zone.name,
@@ -336,6 +409,7 @@ class PublicOrderView(APIView):
             'amount': order.amount,
             'delivery_status': order.delivery_status,
             'sms_status': sms_status,
+            'payment_choice': order.payment_choice,
             'detail': "Commande enregistrée. L'affectation d'un livreur démarre automatiquement.",
         }, status=status.HTTP_201_CREATED)
 
@@ -828,7 +902,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == 'refuse':
             return [IsAuthenticated()]
-        if self.action in ('list', 'retrieve', 'delivery_status', 'payment_claim'):
+        if self.action in ('list', 'retrieve', 'delivery_status', 'payment_claim', 'payment_link'):
             return [IsAuthenticated()]
         return [IsAdminRole()]
 
@@ -949,6 +1023,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         except services.OrderActionError as error:
             return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=['post'], url_path='payment-link')
+    def payment_link(self, request, pk=None):
+        """Le livreur (ou l'admin) ouvre une page de paiement Wave / Orange Money à montrer au client."""
+        order = self.get_object()
+        s = OnlinePaymentStartSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        by = 'admin' if request.user.is_admin_role else 'driver'
+        return _start_online_payment(request, order, s.validated_data['method'], by)
 
     @action(detail=True, methods=['post'], url_path='payment-claim')
     def payment_claim(self, request, pk=None):

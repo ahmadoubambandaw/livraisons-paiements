@@ -1859,3 +1859,24 @@ body:has(.driver) { background: #F5F8F5; }
 .driver-card-eta { display: flex; gap: 6px; align-items: center; margin: 0; }
 .driver-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .driver-card-actions .btn { justify-content: center; }
+
+/* Paiement en ligne Wave / Orange Money (PayTech) */
+.pay-choice { display: grid; gap: 8px; margin-top: 6px; }
+.pay-choice-title { font-weight: 700; }
+.pay-option { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; font-weight: 600; background: var(--surface); }
+.pay-option input { accent-color: var(--baobab); width: 18px; height: 18px; }
+.pay-option.on.wave { border-color: var(--wave); background: color-mix(in srgb, var(--wave) 10%, #fff); }
+.pay-option.on.om { border-color: var(--om); background: color-mix(in srgb, var(--om) 10%, #fff); }
+.pay-option.on.later { border-color: var(--baobab); background: var(--baobab-soft); }
+.pay-card { display: flex; gap: 12px; align-items: flex-start; padding: 16px; margin: 14px 0; border-radius: 16px; background: #fff8ec; border: 1px solid #f1dcb4; }
+.pay-card > div { display: grid; gap: 6px; flex: 1; }
+.pay-card.paid { background: #eef7f2; border-color: #cfe6da; color: var(--ok); }
+.pay-card.paid b { color: var(--ink); }
+.pay-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.pay-btn { flex: 1 1 160px; padding: 12px 14px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; color: #fff; cursor: pointer; }
+.pay-btn.wave { background: var(--wave); }
+.pay-btn.om { background: var(--om); }
+.pay-btn:disabled { opacity: .6; cursor: wait; }
+.btn.pay-collect { width: 100%; justify-content: center; margin: 4px 0 10px; background: var(--wave); color: #fff; border: 0; }
+.pay-done { display: grid; justify-items: center; gap: 12px; color: var(--ok); }
+.pay-done h2, .pay-done p { color: var(--ink); }

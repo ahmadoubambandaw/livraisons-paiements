@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation } from 'lucide-react';
+import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation, Wallet, CheckCircle2 } from 'lucide-react';
 import { api } from '../api';
-import { Badge, ErrorNote, Field, LABELS, Rail, dateTime } from '../ui';
+import { Badge, ErrorNote, Field, LABELS, Rail, dateTime, money } from '../ui';
 import TrackingMap from '../TrackingMap';
 import { distanceKm } from '../zones';
 import { rememberTracking, rememberedTracking } from '../trackingSession';
@@ -53,6 +53,42 @@ const FEEDBACK_CATEGORIES = [
   ['other', 'Autre'],
 ];
 
+/* Paiement Wave / Orange Money via PayTech. La commande n'est marquée payée qu'à réception de la confirmation PayTech. */
+function PayCard({ order, credentials }) {
+  const returned = new URLSearchParams(location.search).get('paiement');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  if (order.payment_status === 'confirmed') {
+    return <div className="pay-card paid"><CheckCircle2 size={22} /><div><b>Livraison payée</b><span className="muted">Merci ! Votre paiement de {money(order.amount)} est bien reçu.</span></div></div>;
+  }
+  if (!order.can_pay_online) return null;
+  const pay = async (method) => {
+    setBusy(method); setError('');
+    try {
+      const result = await api('/public/orders/pay/', { method: 'POST', body: { order_id: Number(credentials.order_id), phone: credentials.phone, method } });
+      location.assign(result.checkout_url);
+    } catch (x) { setError(x.message); setBusy(''); }
+  };
+  return (
+    <div className="pay-card">
+      <Wallet size={22} />
+      <div>
+        <b>Payer la livraison : {money(order.amount)}</b>
+        {returned === 'ok'
+          ? <span className="muted" role="status">Paiement envoyé. La confirmation arrive en quelques secondes : cette page se met à jour toute seule.</span>
+          : returned === 'annule'
+            ? <span className="muted" role="status">Le paiement a été annulé. Vous pouvez réessayer ou payer à la livraison.</span>
+            : <span className="muted">{order.payment_choice === 'online' ? 'Finalisez votre paiement pour confirmer la commande.' : 'Vous pouvez payer dès maintenant, ou au livreur à la remise du colis.'}</span>}
+        <div className="pay-buttons">
+          <button type="button" className="pay-btn wave" disabled={Boolean(busy)} onClick={() => pay('wave')}>{busy === 'wave' ? 'Ouverture…' : 'Payer avec Wave'}</button>
+          <button type="button" className="pay-btn om" disabled={Boolean(busy)} onClick={() => pay('orange_money')}>{busy === 'orange_money' ? 'Ouverture…' : 'Payer avec Orange Money'}</button>
+        </div>
+        <ErrorNote>{error}</ErrorNote>
+      </div>
+    </div>
+  );
+}
+
 const defaultFeedback = (status) => (['created', 'assigned'].includes(status) ? 'pickup_delay' : 'other');
 
 const elapsed = (from, now) => {
@@ -84,16 +120,17 @@ export default function Tracking({ onBack }) {
   }, []);
 
   useEffect(() => {
-    if (!order?.live_token || FINAL.includes(order.delivery_status)) return undefined;
+    const awaitingPayment = new URLSearchParams(location.search).get('paiement') === 'ok' && order?.payment_status !== 'confirmed';
+    if (!order?.live_token || (FINAL.includes(order.delivery_status) && !awaitingPayment)) return undefined;
     const timer = setInterval(async () => {
       try {
         const latest = await api('/tracking/live/', { method: 'POST', body: { token: order.live_token } });
         setOrder(latest);
         setUpdateError('');
       } catch (x) { setUpdateError(x.message); }
-    }, 15000);
+    }, new URLSearchParams(location.search).get('paiement') === 'ok' && order.payment_status !== 'confirmed' ? 5000 : 15000);
     return () => clearInterval(timer);
-  }, [order?.id, order?.live_token, order?.delivery_status]);
+  }, [order?.id, order?.live_token, order?.delivery_status, order?.payment_status]);
 
   const track = async () => {
     setBusy(true);
@@ -200,6 +237,7 @@ export default function Tracking({ onBack }) {
             <Rail status={order.delivery_status} />
             {order.delivery_status === 'created' && <div className="driver-card searching"><span className="driver-card-photo placeholder"><Search size={24} /></span><div><b>Recherche d’un livreur…</b><span className="muted">Cette page se met à jour toute seule : la fiche du livreur s’affichera ici dès qu’il acceptera.</span></div></div>}
             {(order.driver_name || order.driver_phone) && <DriverCard order={order} />}
+            <PayCard order={order} credentials={credentials} />
             <div className="tracking-payment"><span>Paiement</span><Badge s={order.payment_status}>{LABELS[order.payment_status] || order.payment_status}</Badge></div>
             {order.events?.length > 0 && <ol className="tracking-events">{order.events.map((event, index) => <li key={`${event.status}-${event.created_at}-${index}`}><span className="tracking-event-dot" /><div><b>{LABELS[event.status] || event.status}</b><time>{dateTime(event.created_at)}</time>{event.note && <small>{event.note}</small>}{event.proof && <a className="tracking-proof" href={event.proof} target="_blank" rel="noreferrer"><img src={event.proof} alt="Photo de remise du colis" /><span>Photo de remise</span></a>}</div></li>)}</ol>}
             {order.delivery_status === 'assigned' && order.pickup_assigned_at && <p className="tracking-wait"><MapPin size={16} />Temps d’attente avant récupération : <b>{elapsed(order.pickup_assigned_at, now)}</b></p>}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2 } from 'lucide-react';
+import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2, Wallet } from 'lucide-react';
+import QRCode from 'qrcode';
 import { api } from '../api';
 import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS } from '../ui';
 
@@ -17,6 +18,46 @@ function QrScreen({ accounts, onClose }) {
         <img src={a.qr_image} alt={'QR code ' + a.label} />
         <p>Le client scanne ce code avec son application et paie directement l'entreprise.</p>
         {active.length > 1 && <div className="seg">{active.map((x, k) => <button key={x.id} className={k === i ? 'on' : ''} onClick={() => setI(k)}>{x.provider === 'wave' ? 'Wave' : 'Orange Money'}</button>)}</div>}
+      </>)}
+    </div>
+  );
+}
+
+/* QR de paiement PayTech propre à la commande : le client le scanne, paie avec Wave ou Orange Money,
+   et la mission passe toute seule à « payée » dès que PayTech confirme. */
+function PayLinkScreen({ order, onClose, onPaid }) {
+  const [method, setMethod] = useState('wave');
+  const [link, setLink] = useState(null);
+  const [image, setImage] = useState('');
+  const [error, setError] = useState('');
+  const [paid, setPaid] = useState(order.payment_status === 'confirmed');
+  useEffect(() => {
+    let stop = false;
+    setLink(null); setImage(''); setError('');
+    api(`/orders/${order.id}/payment-link/`, { method: 'POST', body: { method } })
+      .then(async (r) => { if (stop) return; setLink(r); setImage(await QRCode.toDataURL(r.checkout_url, { width: 560, margin: 1 })); })
+      .catch((x) => !stop && setError(x.message));
+    return () => { stop = true; };
+  }, [order.id, method]);
+  useEffect(() => {
+    if (paid) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const latest = await api(`/orders/${order.id}/`);
+        if (latest.payment_status === 'confirmed') { setPaid(true); onPaid(); if (navigator.vibrate) navigator.vibrate([150, 80, 150]); }
+      } catch { /* on réessaie au prochain tour */ }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [order.id, paid]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="qr-screen" role="dialog" aria-modal="true" aria-label="Paiement de la livraison">
+      <button className="icon close" onClick={onClose} aria-label="Fermer"><X size={26} /></button>
+      {paid ? (<div className="pay-done"><CheckCircle2 size={64} /><h2>Paiement reçu</h2><p>Commande #{order.id} · {money(order.amount)}. Vous pouvez remettre le colis.</p><button className="btn primary big" onClick={onClose}>Continuer</button></div>) : (<>
+        <div className="seg">{[['wave', 'Wave'], ['orange_money', 'Orange Money']].map(([v, l]) => <button key={v} className={method === v ? 'on' : ''} onClick={() => setMethod(v)}>{l}</button>)}</div>
+        <h2>{money(order.amount)}</h2>
+        {error ? <p>{error}</p> : !image ? <p>Préparation du QR code…</p> : <img src={image} alt={'QR code de paiement ' + (method === 'wave' ? 'Wave' : 'Orange Money')} />}
+        <p>Le client scanne ce code avec l'appareil photo de son téléphone, puis paie avec {method === 'wave' ? 'Wave' : 'Orange Money'}. Cet écran se met à jour dès que le paiement est confirmé.</p>
+        {link && <a className="btn ghost" href={link.checkout_url} target="_blank" rel="noreferrer">Ouvrir la page de paiement</a>}
       </>)}
     </div>
   );
@@ -71,7 +112,7 @@ function StepSheet({ mode, order, onClose, done }) {
 
 const NEXT_HINT = { assigned: 'Passez récupérer le colis à la boutique', picked_up: 'Colis en main : partez livrer', on_the_way: 'Remettez le colis et faites payer par QR' };
 
-function Mission({ o, onSheet, step, onRefuse }) {
+function Mission({ o, onSheet, step, onRefuse, onPay }) {
   const next = NEXT[o.delivery_status];
   const closed = ['delivered', 'failed', 'cancelled'].includes(o.delivery_status);
   const paid = o.payment_status === 'confirmed';
@@ -90,8 +131,9 @@ function Mission({ o, onSheet, step, onRefuse }) {
         <div><b>{o.customer_name}</b><span>{o.customer_address}</span></div>
       </div>
       <div className={'mission-pay' + (paid ? ' ok' : '')}>
-        <span>{paid ? 'Payé par QR' : 'À faire payer par QR'}</span><b className="amount">{money(o.amount)}</b>
+        <span>{paid ? 'Livraison payée' : o.payment_choice === 'online' ? 'Paiement en ligne en attente' : 'À faire payer'}</span><b className="amount">{money(o.amount)}</b>
       </div>
+      {!paid && !closed && onPay && <button className="btn pay-collect" onClick={() => onPay(o)}><Wallet size={18} />Encaisser par Wave / Orange Money</button>}
       <p className="mission-items">{o.items_description}</p>
       {o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
       <Steps status={o.delivery_status} dark />
@@ -115,6 +157,8 @@ function Mission({ o, onSheet, step, onRefuse }) {
 export default function Driver({ me }) {
   const [orders, reload, err] = useLoad('/orders/');
   const [accounts] = useLoad('/merchant-accounts/');
+  const [payOptions] = useLoad('/public/payment-options/');
+  const [payOrder, setPayOrder] = useState(null);
   const [tab, setTab] = useState('live');
   const [qr, setQr] = useState(false);
   const [sheet, setSheet] = useState(null);
@@ -305,14 +349,15 @@ export default function Driver({ me }) {
       <ErrorNote>{err}</ErrorNote>
       {!orders ? <Skeleton rows={3} /> : list.length === 0 ? (
         <Empty title={tab === 'live' ? 'Pas de mission pour le moment' : 'Aucune livraison terminée'} text={tab === 'live' ? 'Les courses acceptées apparaîtront ici. Activez votre disponibilité pour recevoir des propositions et voir les colis libres.' : ''} />
-      ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} onRefuse={(order) => { setRefusalOrder(order); setRefusalReason(''); setRefusalError(''); }} />)}
-      <p className="rule">Vous n'encaissez jamais d'argent. Le client paie uniquement par QR code.</p>
+      ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} onRefuse={(order) => { setRefusalOrder(order); setRefusalReason(''); setRefusalError(''); }} onPay={payOptions?.online ? setPayOrder : null} />)}
+      <p className="rule">Vous n'encaissez jamais d'argent. Le client paie uniquement par QR code ou lien Wave / Orange Money.</p>
       <nav className="driver-tabs" aria-label="Navigation livreur">
         <button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}><Bike size={20} />En cours{live.length > 0 && <span className="nav-badge">{live.length}</span>}</button>
         <button className="qr-tab" onClick={() => setQr(true)}><QrCode size={24} /><span>QR code</span></button>
         <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}><CheckCircle2 size={20} />Terminées</button>
       </nav>
       {qr && <QrScreen accounts={accounts} onClose={() => setQr(false)} />}
+      {payOrder && <PayLinkScreen order={payOrder} onClose={() => setPayOrder(null)} onPaid={reload} />}
       <StepSheet mode={sheet?.mode} order={sheet?.order} onClose={() => setSheet(null)} done={reload} />
       {refusalOrder && <Drawer open onClose={() => setRefusalOrder(null)} title={`Refuser la commande #${refusalOrder.id}`}
         footer={<><button className="btn ghost" onClick={() => setRefusalOrder(null)}>Annuler</button><button className="btn danger" form="refuse-mission" disabled={refusalBusy}>{refusalBusy ? 'Envoi…' : 'Refuser et remettre en libre'}</button></>}>
