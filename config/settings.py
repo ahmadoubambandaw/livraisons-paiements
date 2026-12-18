@@ -182,7 +182,9 @@ STORAGES = {
     'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
 }
 if os.environ.get('CLOUDINARY_URL'):  # QR et preuves de livraison conservés hors du serveur
-    INSTALLED_APPS = ['cloudinary_storage'] + INSTALLED_APPS + ['cloudinary']
+    # Placé APRÈS django.contrib.staticfiles : sinon son vieux « collectstatic » remplace celui
+    # de Django et plante (STATICFILES_STORAGE n'existe plus). Les fichiers statiques restent sur WhiteNoise.
+    INSTALLED_APPS = INSTALLED_APPS + ['cloudinary_storage', 'cloudinary']
     STORAGES['default'] = {'BACKEND': 'cloudinary_storage.storage.MediaCloudinaryStorage'}
 
 if not DEBUG:
