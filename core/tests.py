@@ -1597,3 +1597,45 @@ class GeminiThinkingTests(BaseCase):
             r = self.client.post('/api/assistant/chat/', {'message': 'Bonjour', 'consent': True}, format='json')
         self.assertEqual((r.status_code, r.data['reason']), (503, 'TIMEOUT'))
         self.assertIn('trop de temps', r.data['detail'])
+
+
+class GeminiOverloadFallbackTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    @override_settings(GEMINI_API_KEY='k', GEMINI_MODEL='gemini-2.5-flash')
+    def test_overloaded_model_falls_back_to_next_and_is_remembered(self):
+        import io, json, urllib.error
+        from core import gemini
+        calls = []
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request.full_url)
+            if 'gemini-2.5-flash:generateContent' in request.full_url:
+                raise urllib.error.HTTPError(request.full_url, 503, 'Unavailable', {},
+                                             io.BytesIO(b'{"error":{"message":"The model is overloaded."}}'))
+            if 'pageSize' in request.full_url:
+                body = {'models': [{'name': f'models/{n}', 'supportedGenerationMethods': ['generateContent']}
+                                   for n in ('gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro')]}
+            else:
+                body = {'candidates': [{'content': {'parts': [{'text': '{"ok": 1}'}]}}]}
+            return io.BytesIO(json.dumps(body).encode())
+
+        with patch('core.gemini.urllib.request.urlopen', fake_urlopen):
+            self.assertEqual(gemini.generate_json({'contents': []}), {'ok': 1})
+            self.assertEqual(gemini.generate_json({'contents': []}), {'ok': 1})
+        generate = [u for u in calls if 'generateContent' in u]
+        self.assertTrue(generate[1].endswith('gemini-2.5-flash-lite:generateContent'))
+        self.assertTrue(generate[2].endswith('gemini-2.5-flash-lite:generateContent'))  # gardé en cache
+        self.assertEqual(len(generate), 3)
+
+    @override_settings(GEMINI_API_KEY='k', GEMINI_MODEL='gemini-2.5-flash')
+    def test_refused_key_does_not_try_other_models(self):
+        import io, urllib.error
+        from core import gemini
+        err = urllib.error.HTTPError('u', 403, 'Forbidden', {}, io.BytesIO(b'{"error":{"message":"denied"}}'))
+        with patch('core.gemini.urllib.request.urlopen', side_effect=err) as urlopen:
+            with self.assertRaises(gemini.GeminiError):
+                gemini.generate_json({'contents': []})
+        self.assertEqual(urlopen.call_count, 1)

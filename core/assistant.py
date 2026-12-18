@@ -96,7 +96,7 @@ def answer(*, role, message, context):
     }
     from .gemini import GeminiError, generate_json
     try:
-        output = generate_json(payload, timeout=40)
+        output = generate_json(payload, timeout=18, budget=50)
     except GeminiError as error:
         logger.warning('Assistant IA en échec : %s (%s)', error.reason, str(error)[:200])
         if error.status in (400, 401, 403):
@@ -105,7 +105,7 @@ def answer(*, role, message, context):
         if error.status == 429:
             raise AssistantError("L'assistant a atteint sa limite d'utilisation Gemini pour le moment. "
                                  "Réessayez dans une minute.", reason=error.reason) from error
-        if error.status is None and 'timed out' in str(error).lower():
+        if error.reason == 'TIMEOUT' or (error.status is None and 'timed out' in str(error).lower()):
             raise AssistantError("L'assistant a mis trop de temps à répondre. Réessayez.",
                                  reason='TIMEOUT') from error
         raise AssistantError("Le fournisseur IA est momentanément indisponible.", reason=error.reason) from error
