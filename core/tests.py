@@ -1490,3 +1490,77 @@ class PdfDocumentsTests(BaseCase):
         self.assertEqual((r.status_code, r.data['ninea']), (200, '123456789'))
         self.client.force_authenticate(self.d1)
         self.assertEqual(self.client.get('/api/statements/').status_code, 403)
+
+
+class TourTests(BaseCase):
+    SHOP = (14.6928, -17.4467)
+
+    def make_available(self, driver, lat, lon):
+        driver.is_available, driver.latitude, driver.longitude = True, lat, lon
+        driver.location_updated_at = timezone.now()
+        driver.save()
+
+    def mission(self, drop, pickup=None, driver=None, status=Order.DeliveryStatus.ASSIGNED):
+        o = self.order(2000, driver=driver)
+        o.pickup_latitude, o.pickup_longitude = pickup or self.SHOP
+        o.pickup_name, o.pickup_address = 'Boutique', 'Plateau'
+        o.dropoff_latitude, o.dropoff_longitude = drop
+        if driver:
+            o.delivery_status = status
+        o.save()
+        return o
+
+    def test_plan_visits_pickup_first_then_shortest_order(self):
+        from core import tour
+        far = self.mission((14.76, -17.39), driver=self.d1)      # ~10 km
+        near = self.mission((14.70, -17.44), driver=self.d1)     # ~1 km
+        mid = self.mission((14.73, -17.42), driver=self.d1)      # ~5 km
+        result = tour.plan([far, near, mid], start=self.SHOP)
+        kinds = [s['kind'] for s in result['stops']]
+        self.assertEqual(kinds, ['pickup', 'dropoff', 'dropoff', 'dropoff'])
+        self.assertEqual(sorted(result['stops'][0]['orders']), sorted([far.pk, near.pk, mid.pk]))
+        self.assertEqual([s['orders'][0] for s in result['stops'][1:]], [near.pk, mid.pk, far.pk])
+        self.assertIn('waypoints=', result['maps_url'])
+        self.assertGreater(result['total_km'], 5)
+
+    def test_driver_at_shop_can_add_parcels_from_same_place_only(self):
+        self.make_available(self.d1, *self.SHOP)
+        self.mission((14.70, -17.44), driver=self.d1)
+        same = self.mission((14.73, -17.42))
+        elsewhere = self.mission((14.73, -17.42), pickup=(14.75, -17.40))
+        self.client.force_authenticate(self.d1)
+        pool = self.client.get('/api/driver/open-orders/').data
+        self.assertTrue(pool['tour'])
+        self.assertEqual([o['id'] for o in pool['orders']], [same.pk])
+        self.assertEqual(self.client.post(f'/api/driver/open-orders/{elsewhere.pk}/take/').status_code, 409)
+        self.assertEqual(self.client.post(f'/api/driver/open-orders/{same.pk}/take/').status_code, 200)
+
+    def test_no_more_parcels_once_on_the_way(self):
+        self.make_available(self.d1, *self.SHOP)
+        self.mission((14.70, -17.44), driver=self.d1, status=Order.DeliveryStatus.ON_THE_WAY)
+        same = self.mission((14.73, -17.42))
+        self.client.force_authenticate(self.d1)
+        self.assertEqual(self.client.post(f'/api/driver/open-orders/{same.pk}/take/').status_code, 409)
+
+    def test_dispatch_prefers_driver_already_at_the_shop(self):
+        self.make_available(self.d1, 14.6930, -17.4469)   # en tournée sur place
+        self.mission((14.70, -17.44), driver=self.d1)
+        self.make_available(self.d2, 14.6928, -17.4467)   # libre, encore plus près
+        new = self.mission((14.73, -17.42))
+        process_dispatch()
+        self.assertEqual(DeliveryOffer.objects.get(order=new).driver, self.d1)
+
+    def test_tour_endpoint_and_bulk_pickup(self):
+        self.make_available(self.d1, *self.SHOP)
+        a = self.mission((14.70, -17.44), driver=self.d1)
+        b = self.mission((14.73, -17.42), driver=self.d1)
+        other = self.mission((14.73, -17.42), driver=self.d2)
+        self.client.force_authenticate(self.d1)
+        t = self.client.get('/api/driver/tour/').data
+        self.assertEqual((t['count'], t['stops'][0]['kind'], len(t['stops'])), (2, 'pickup', 3))
+        r = self.client.post('/api/driver/tour/picked-up/', {'orders': [a.pk, b.pk, other.pk]}, format='json')
+        self.assertEqual(sorted(r.data['updated']), sorted([a.pk, b.pk]))
+        a.refresh_from_db(); other.refresh_from_db()
+        self.assertEqual((a.delivery_status, other.delivery_status), ('picked_up', 'assigned'))
+        t = self.client.get('/api/driver/tour/').data
+        self.assertEqual([s['kind'] for s in t['stops']], ['dropoff', 'dropoff'])

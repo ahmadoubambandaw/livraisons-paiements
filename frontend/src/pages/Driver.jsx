@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2, Wallet } from 'lucide-react';
+import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2, Wallet, PackageCheck, Navigation } from 'lucide-react';
 import QRCode from 'qrcode';
 import AppAlerts from '../AppAlerts';
 import { api } from '../api';
@@ -61,6 +61,41 @@ function PayLinkScreen({ order, onClose, onPaid }) {
         {link && <a className="btn ghost" href={link.checkout_url} target="_blank" rel="noreferrer">Ouvrir la page de paiement</a>}
       </>)}
     </div>
+  );
+}
+
+/* Tournée : ordre de passage conseillé quand le livreur a plusieurs colis. */
+function TourCard({ tour, onPicked }) {
+  const [busy, setBusy] = useState(null);
+  const toast = useToast();
+  if (!tour || tour.count < 2) return null;
+  const pickAll = async (stop) => {
+    setBusy(stop.step);
+    try {
+      const r = await api('/driver/tour/picked-up/', { method: 'POST', body: { orders: stop.orders } });
+      toast(r.detail); onPicked();
+    } catch (x) { toast(x.message, 'warn'); } finally { setBusy(null); }
+  };
+  return (
+    <section className="tour-card" aria-label="Ma tournée">
+      <div className="tour-head">
+        <div><small>MA TOURNÉE</small><b>{tour.count} colis · {String(tour.total_km).replace('.', ',')} km · ≈ {tour.eta_minutes} min</b></div>
+        {tour.maps_url && <a className="btn primary small" href={tour.maps_url} target="_blank" rel="noreferrer"><Navigation size={16} />Itinéraire complet</a>}
+      </div>
+      <ol className="tour-stops">
+        {tour.stops.map((s) => (
+          <li key={s.step} className={s.kind}>
+            <span className="tour-num">{s.step}</span>
+            <div>
+              <b>{s.kind === 'pickup' ? `Récupérer ${s.orders.length > 1 ? s.orders.length + ' colis' : 'le colis'}` : 'Livrer'} · {s.label}</b>
+              <span>{s.address}</span>
+              <small>{s.orders.map((id) => '#' + id).join(' ')}{s.leg_km != null && ` · ${String(s.leg_km).replace('.', ',')} km`}{s.phone && <> · <a href={'tel:' + s.phone}>{s.phone}</a></>}</small>
+              {s.kind === 'pickup' && <button className="btn small ghost" disabled={busy !== null} onClick={() => pickAll(s)}><PackageCheck size={15} />{busy === s.step ? 'Envoi…' : `J’ai récupéré ${s.orders.length > 1 ? 'les ' + s.orders.length + ' colis' : 'le colis'}`}</button>}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -182,6 +217,7 @@ export default function Driver({ me }) {
   const [payOptions] = useLoad('/public/payment-options/');
   const [payOrder, setPayOrder] = useState(null);
   const [gains, reloadGains] = useLoad('/driver/earnings/');
+  const [tour, setTour] = useState(null);
   const [tab, setTab] = useState('live');
   const [qr, setQr] = useState(false);
   const [sheet, setSheet] = useState(null);
@@ -204,7 +240,13 @@ export default function Driver({ me }) {
   };
   const live = (orders || []).filter((o) => !['delivered', 'failed', 'cancelled'].includes(o.delivery_status));
   const done = (orders || []).filter((o) => ['delivered', 'failed', 'cancelled'].includes(o.delivery_status));
-  const list = tab === 'live' ? live : done;
+  const tourRank = Object.fromEntries((tour?.stops || []).filter((s) => s.kind === 'dropoff').map((s, i) => [s.orders[0], i]));
+  const list = tab === 'live' ? [...live].sort((a, b) => (tourRank[a.id] ?? 99) - (tourRank[b.id] ?? 99)) : done;
+  const liveKey = live.map((o) => o.id + o.delivery_status).join(',');
+  useEffect(() => {
+    if (live.length < 2) { setTour(null); return; }
+    api('/driver/tour/').then(setTour).catch(() => setTour(null));
+  }, [liveKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const toCollect = live.filter((o) => o.payment_status !== 'confirmed').reduce((s, o) => s + Number(o.amount), 0);
 
   useEffect(() => {
@@ -290,7 +332,7 @@ export default function Driver({ me }) {
     setAvailabilityError('');
     try {
       const result = await api(`/driver/open-orders/${o.id}/take/`, { method: 'POST' });
-      setPool({ orders: [], busy: true });
+      api('/driver/open-orders/').then(setPool).catch(() => setPool({ orders: [], busy: true }));
       setOffers([]);
       reload();
       toast(result.detail);
@@ -351,11 +393,11 @@ export default function Driver({ me }) {
         </article>;
       })}
       {available && tab === 'live' && (pool.busy ? (
-        <p className="availability-note">Terminez votre mission en cours pour voir les colis libres.</p>
+        <p className="availability-note">{pool.tour ? 'Vous êtes en tournée : aucun autre colis ne part de ce point d’enlèvement pour le moment.' : 'Terminez votre mission en cours pour voir les colis libres.'}</p>
       ) : pool.orders.length > 0 && (
         <section className="driver-pool" aria-label="Colis libres">
           <h2 className="driver-pool-title">Colis libres <span>{pool.orders.length}</span></h2>
-          <p className="availability-note">Ces commandes attendent un livreur. Le premier qui la prend l’obtient.</p>
+          <p className="availability-note">{pool.tour ? 'Même point d’enlèvement que votre tournée : ajoutez-les avant de partir (5 colis maximum).' : 'Ces commandes attendent un livreur. Le premier qui la prend l’obtient.'}</p>
           {pool.orders.map((o) => (
             <article className="driver-offer driver-pool-card" key={o.id}>
               <div className="driver-offer-head"><Tag tone="dark">{o.delivery_zone || 'Course'}</Tag><span>à {String(o.distance_km).replace('.', ',')} km</span></div>
@@ -364,7 +406,7 @@ export default function Driver({ me }) {
               <p><b>Livraison</b><br />{o.customer_address}</p>
               <p className="driver-offer-items">{o.items_description}</p>{o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
               <div className="driver-offer-actions">
-                <button className="btn primary" onClick={() => takeOrder(o)} disabled={takeBusy !== null}>{takeBusy === o.id ? 'Envoi…' : 'Prendre la course'}</button>
+                <button className="btn primary" onClick={() => takeOrder(o)} disabled={takeBusy !== null}>{takeBusy === o.id ? 'Envoi…' : pool.tour ? 'Ajouter à ma tournée' : 'Prendre la course'}</button>
               </div>
             </article>
           ))}
@@ -372,6 +414,7 @@ export default function Driver({ me }) {
       ))}
       <ErrorNote>{err}</ErrorNote>
       {tab === 'done' && <MyEarnings data={gains} />}
+      {tab === 'live' && <TourCard tour={tour} onPicked={reload} />}
       {!orders ? <Skeleton rows={3} /> : list.length === 0 ? (
         <Empty title={tab === 'live' ? 'Pas de mission pour le moment' : 'Aucune livraison terminée'} text={tab === 'live' ? 'Les courses acceptées apparaîtront ici. Activez votre disponibilité pour recevoir des propositions et voir les colis libres.' : ''} />
       ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} onRefuse={(order) => { setRefusalOrder(order); setRefusalReason(''); setRefusalError(''); }} onPay={payOptions?.online ? setPayOrder : null} />)}

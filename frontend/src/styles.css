@@ -1940,3 +1940,16 @@ body:has(.driver) { background: #F5F8F5; }
 .month-pick input { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-s); font: inherit; background: var(--surface); }
 .receipt-link { justify-content: center; }
 .panel h2 svg { vertical-align: -3px; }
+
+/* Tournée du livreur */
+.tour-card { display: grid; gap: 12px; padding: 16px; margin: 12px 0; border-radius: 18px; background: #fff; border: 1.5px solid var(--baobab); }
+.tour-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.tour-head small { display: block; color: var(--baobab); font-weight: 800; letter-spacing: .06em; }
+.tour-head b { font-size: 15px; }
+.tour-stops { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tour-stops li { display: flex; gap: 10px; align-items: flex-start; }
+.tour-stops li > div { display: grid; gap: 2px; min-width: 0; }
+.tour-stops span, .tour-stops small { color: var(--muted); font-size: 13px; }
+.tour-stops .btn { justify-self: start; margin-top: 4px; }
+.tour-num { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #fff !important; background: var(--baobab); }
+.tour-stops li.pickup .tour-num { background: var(--om); }

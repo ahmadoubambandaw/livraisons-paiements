@@ -38,6 +38,8 @@ urlpatterns = [
     path('driver/offers/<int:pk>/respond/', views.DriverOfferResponseView.as_view()),
     path('driver/open-orders/', views.DriverOpenOrdersView.as_view()),
     path('driver/open-orders/<int:pk>/take/', views.DriverTakeOrderView.as_view()),
+    path('driver/tour/', views.DriverTourView.as_view()),
+    path('driver/tour/picked-up/', views.DriverTourPickupView.as_view()),
     path('assistant/chat/', views.AssistantChatView.as_view()),
     path('assistant/execute/', views.AssistantActionView.as_view()),
     path('me/', views.MeView.as_view()),

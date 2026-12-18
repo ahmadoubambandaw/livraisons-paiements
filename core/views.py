@@ -675,14 +675,15 @@ class DriverOpenOrdersView(APIView):
         driver.refresh_from_db()
         if not dispatch.driver_is_live(driver):
             return Response({'available': False, 'busy': False, 'orders': []})
-        if driver.missions.filter(delivery_status__in=dispatch.ACTIVE_STATUSES).exists():
-            return Response({'available': True, 'busy': True, 'orders': []})
-        orders = sorted(
-            dispatch.open_orders().select_related('customer', 'delivery_zone')[:100],
-            key=lambda order: dispatch.distance_to(driver, order),
-        )[:30]
+        active = list(driver.missions.filter(delivery_status__in=dispatch.ACTIVE_STATUSES))
+        orders = dispatch.open_orders().select_related('customer', 'delivery_zone')[:100]
+        if active:  # en tournée : seulement les colis du même point d'enlèvement
+            orders = [o for o in orders if dispatch.can_join_tour(driver, o, active)]
+            if not orders:
+                return Response({'available': True, 'busy': True, 'tour': True, 'orders': []})
+        orders = sorted(orders, key=lambda order: dispatch.distance_to(driver, order))[:30]
         # Le nom et le téléphone du destinataire ne sont donnés qu'au livreur qui prend la course.
-        return Response({'available': True, 'busy': False, 'orders': [{
+        return Response({'available': True, 'busy': False, 'tour': bool(active), 'orders': [{
             'id': order.pk,
             'amount': order.amount,
             'delivery_zone': order.delivery_zone.name if order.delivery_zone else '',
@@ -711,6 +712,36 @@ class DriverTakeOrderView(APIView):
             return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
         process_dispatch()
         return Response({'detail': f'Course #{order.pk} prise. Passez récupérer le colis.', 'order_id': order.pk})
+
+
+class DriverTourView(APIView):
+    """Tournée du livreur : ordre de passage conseillé, distance et itinéraire Google Maps."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from . import tour
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'}, status=status.HTTP_403_FORBIDDEN)
+        request.user.refresh_from_db()
+        return Response(tour.driver_tour(request.user))
+
+
+class DriverTourPickupView(APIView):
+    """« J'ai récupéré tous les colis » : passe d'un coup les commandes choisies à « récupérée »."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if request.user.role != User.Role.DRIVER:
+            return Response({'detail': 'Cette fonction est réservée aux livreurs.'}, status=status.HTTP_403_FORBIDDEN)
+        ids = request.data.get('orders')
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            return Response({'detail': 'Liste de commandes invalide.'}, status=status.HTTP_400_BAD_REQUEST)
+        with db_transaction.atomic():
+            orders = list(Order.objects.select_for_update().filter(
+                pk__in=ids, driver=request.user, delivery_status=Order.DeliveryStatus.ASSIGNED))
+            for order in orders:
+                services.add_delivery_event(order, Order.DeliveryStatus.PICKED_UP, request.user)
+        return Response({'detail': f'{len(orders)} colis récupéré(s).', 'updated': [o.pk for o in orders]})
 
 
 class DriverOfferResponseView(APIView):
@@ -752,7 +783,7 @@ class DriverOfferResponseView(APIView):
                 return Response({'detail': 'Proposition refusée.'})
             order = Order.objects.select_for_update().filter(pk=offer.order_id).first()
             if (not order or order.driver_id or order.delivery_status != Order.DeliveryStatus.CREATED
-                    or request.user.missions.filter(delivery_status__in=dispatch.ACTIVE_STATUSES).exists()):
+                    or not dispatch.can_join_tour(request.user, order)):
                 offer.status = DeliveryOffer.Status.EXPIRED
                 offer.responded_at = now
                 offer.save(update_fields=['status', 'responded_at'])

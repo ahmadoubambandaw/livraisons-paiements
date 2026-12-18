@@ -20,6 +20,10 @@ ACTIVE_STATUSES = [
     Order.DeliveryStatus.PICKED_UP,
     Order.DeliveryStatus.ON_THE_WAY,
 ]
+# Tournée : un livreur encore au point d'enlèvement peut ajouter des colis du même endroit.
+TOUR_MAX_ORDERS = 5
+TOUR_PICKUP_RADIUS_KM = 0.5   # les points d'enlèvement doivent être voisins
+TOUR_DRIVER_RADIUS_KM = 1.0   # et le livreur doit encore être sur place
 
 
 def _distance_km(lat1, lon1, lat2, lon2):
@@ -87,12 +91,15 @@ def process_dispatch():
             location_updated_at__gte=stale_before,
         ).annotate(
             active_missions=Count('missions', filter=Q(missions__delivery_status__in=ACTIVE_STATUSES))
-        ).filter(active_missions=0).exclude(pk__in=tried).exclude(
+        ).exclude(pk__in=tried).exclude(
             delivery_offers__status=DeliveryOffer.Status.OFFERED
         ).distinct()
+        candidates = [d for d in candidates if d.active_missions == 0 or can_join_tour(d, order)]
+        # Un livreur déjà sur place pour une tournée passe en premier : un seul trajet pour plusieurs colis.
         ranked = sorted(
             candidates,
             key=lambda driver: (
+                0 if driver.active_missions else 1,
                 _distance_km(order.pickup_latitude, order.pickup_longitude,
                             driver.latitude, driver.longitude),
                 driver.active_missions,
@@ -117,6 +124,27 @@ def process_dispatch():
         )
         from .push import notify_offer
         notify_offer(offer)
+
+
+def can_join_tour(driver, order, active=None):
+    """Vrai si le livreur peut ajouter cette commande à ses missions en cours (même point d'enlèvement)."""
+    if active is None:
+        active = list(driver.missions.filter(delivery_status__in=ACTIVE_STATUSES))
+    if not active:
+        return True
+    if (len(active) >= TOUR_MAX_ORDERS or order.pickup_latitude is None or order.pickup_longitude is None
+            or driver.latitude is None or driver.longitude is None):
+        return False
+    if any(m.delivery_status == Order.DeliveryStatus.ON_THE_WAY for m in active):
+        return False  # il est déjà parti livrer
+    for mission in active:
+        if mission.pickup_latitude is None or mission.pickup_longitude is None:
+            return False
+        if _distance_km(mission.pickup_latitude, mission.pickup_longitude,
+                        order.pickup_latitude, order.pickup_longitude) > TOUR_PICKUP_RADIUS_KM:
+            return False
+    return _distance_km(driver.latitude, driver.longitude,
+                        order.pickup_latitude, order.pickup_longitude) <= TOUR_DRIVER_RADIUS_KM
 
 
 def driver_is_live(driver, now=None):
@@ -176,11 +204,12 @@ def take_order(driver, order_id):
     driver = User.objects.select_for_update().get(pk=driver.pk)
     if not driver_is_live(driver, now):
         raise TakeError('Activez « Me rendre disponible » (GPS actif) pour prendre une course.')
-    if driver.missions.filter(delivery_status__in=ACTIVE_STATUSES).exists():
-        raise TakeError('Terminez votre mission en cours avant d’en prendre une autre.')
     order = open_orders().select_for_update().filter(pk=order_id).first()
     if not order:
         raise TakeError('Cette course n’est plus disponible : un autre livreur l’a déjà prise.')
+    if not can_join_tour(driver, order):
+        raise TakeError('Vous pouvez ajouter un colis seulement s’il part du même point d’enlèvement, '
+                        f'avant de partir livrer (maximum {TOUR_MAX_ORDERS} colis).')
     # Les propositions en cours pour cette commande, ou adressées à ce livreur, sont closes.
     for offer in DeliveryOffer.objects.select_for_update().filter(
         Q(order=order) | Q(driver=driver), status=DeliveryOffer.Status.OFFERED,
