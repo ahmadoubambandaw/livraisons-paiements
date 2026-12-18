@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Phone, MapPin, Package, UserRoundCheck, MessageCircle, AlertTriangle } from 'lucide-react';
 import { api } from '../api';
+import AddressPicker from '../AddressPicker';
+import { zoneForPoint } from '../zones';
 import { useLoad, useToast, money, dateTime, userName, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, LABELS, Avatar, Steps, PageHead } from '../ui';
 
 const DELIVERY = [['all', 'Toutes'], ['created', 'Sans livreur'], ['assigned', 'Attribuées'], ['picked_up', 'Récupérées'], ['on_the_way', 'En route'], ['delivered', 'Livrées'], ['failed', 'Échecs'], ['cancelled', 'Annulées']];
@@ -19,13 +21,17 @@ function NewOrder({ open, onClose, drivers, customers, zones, done }) {
   const empty = { phone: '', name: '', address: '', items: '', delivery_zone: '', driver: '' };
   const [f, setF] = useState(empty);
   const [itemsPhoto, setItemsPhoto] = useState(null);
+  const [point, setPoint] = useState(null);
+  const detectedZone = useMemo(() => zoneForPoint(zones, point), [zones, point]);
+  // La zone suit le point placé sur la carte ; l'administrateur peut encore la changer à la main.
+  useEffect(() => { if (detectedZone) setF((x) => ({ ...x, delivery_zone: String(detectedZone.id) })); }, [detectedZone?.id]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const toast = useToast();
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const known = (customers || []).find((c) => f.phone && c.phone.replace(/\s/g, '') === f.phone.replace(/\s/g, ''));
   useEffect(() => { if (known) setF((x) => ({ ...x, name: x.name || known.name, address: x.address || known.address })); }, [known?.id]);
-  useEffect(() => { if (!open) { setF(empty); setItemsPhoto(null); setErr(''); } }, [open]);
+  useEffect(() => { if (!open) { setF(empty); setItemsPhoto(null); setPoint(null); setErr(''); } }, [open]);
 
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
@@ -36,6 +42,10 @@ function NewOrder({ open, onClose, drivers, customers, zones, done }) {
       body.append('customer', c.id);
       body.append('items_description', f.items);
       body.append('delivery_zone', Number(f.delivery_zone));
+      if (point) {
+        body.append('dropoff_latitude', point.latitude);
+        body.append('dropoff_longitude', point.longitude);
+      }
       if (f.driver) body.append('driver', f.driver);
       if (itemsPhoto) body.append('items_photo', itemsPhoto);
       const o = await api('/orders/', { method: 'POST', body });
@@ -52,7 +62,21 @@ function NewOrder({ open, onClose, drivers, customers, zones, done }) {
             <input required inputMode="tel" value={f.phone} onChange={set('phone')} placeholder="77 123 45 67" />
           </Field>
           <Field label="Nom"><input required value={f.name} onChange={set('name')} /></Field>
-          <Field label="Adresse de livraison" hint="Quartier, repère, étage : tout ce qui aide le livreur."><textarea required rows={2} value={f.address} onChange={set('address')} /></Field>
+          <AddressPicker
+            id="new-order-address"
+            label="Adresse de livraison"
+            mapLabel="Point de livraison sur la carte (conseillé)"
+            hint="Tapez l’adresse et choisissez une suggestion, ou touchez la carte : la zone et le tarif se règlent seuls."
+            address={f.address}
+            onAddress={(address) => setF((x) => ({ ...x, address }))}
+            point={point}
+            onPoint={setPoint}
+            zones={zones}
+            highlight={detectedZone}
+          />
+          {point && (detectedZone
+            ? <p className="zone-detected">Zone détectée : <b>{detectedZone.name}</b> · livraison {money(detectedZone.fee)}</p>
+            : <p className="muted">Ce point n’est dans aucune zone dessinée : choisissez la zone à la main ci-dessous.</p>)}
         </fieldset>
         <fieldset><legend>Commande</legend>
           <Field label="Nature du colis (facultatif)"><textarea rows={2} value={f.items} onChange={set('items')} placeholder="2 robes wax taille M" /></Field>

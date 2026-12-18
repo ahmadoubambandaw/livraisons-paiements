@@ -16,7 +16,11 @@ from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification,
 
 
 class BaseCase(APITestCase):
+    keep_seed_zones = False  # zones de Dakar créées par la migration 0012
+
     def setUp(self):
+        if not self.keep_seed_zones:
+            DeliveryZone.objects.all().delete()
         self.admin = User.objects.create_user('admin', password='x', role='admin')
         self.d1 = User.objects.create_user('d1', password='x', role='driver')
         self.d2 = User.objects.create_user('d2', password='x', role='driver')
@@ -951,3 +955,43 @@ class GeocodeViewTests(APITestCase):
 
     def test_invalid_coordinates(self):
         self.assertEqual(self.client.get('/api/geocode/', {'lat': 'abc', 'lon': '1'}).status_code, 400)
+
+
+class DakarZonesAndHealthTests(BaseCase):
+    keep_seed_zones = True
+
+    def test_migration_created_inactive_dakar_zones_with_circles(self):
+        plateau = DeliveryZone.objects.get(name='Plateau')
+        self.assertFalse(plateau.is_active)
+        self.assertEqual(plateau.fee, 2000)
+        self.assertIsNotNone(plateau.radius_km)
+        self.assertGreaterEqual(DeliveryZone.objects.filter(radius_km__isnull=False).count(), 26)
+
+    def test_inactive_zones_are_not_detected_until_activated(self):
+        from core.dispatch import zone_for_point
+        self.assertIsNone(zone_for_point(14.6713, -17.4375))
+        DeliveryZone.objects.filter(name__in=['Plateau', 'Dakar – autres quartiers']).update(is_active=True)
+        self.assertEqual(zone_for_point(14.6713, -17.4375).name, 'Plateau')
+        self.assertEqual(zone_for_point(14.7397, -17.4902).name, 'Dakar – autres quartiers')
+
+    def test_admin_order_keeps_dropoff_point(self):
+        self.client.force_authenticate(self.admin)
+        r = self.client.post('/api/orders/', {'customer': self.cust.pk, 'delivery_zone': self.zone.pk, 'driver': self.d1.pk,
+                                              'dropoff_latitude': 14.75, 'dropoff_longitude': -17.44}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        order = Order.objects.get(pk=r.data['id'])
+        self.assertEqual((order.dropoff_latitude, order.dropoff_longitude), (14.75, -17.44))
+
+    def test_health_endpoint_is_public_and_runs_tasks(self):
+        with patch('core.views.process_dispatch') as dispatch_mock, \
+                patch('core.views.notify_overdue_pickups') as overdue_mock:
+            r = self.client.get('/api/health/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['status'], 'ok')
+        dispatch_mock.assert_called_once()
+        overdue_mock.assert_called_once()
+
+    def test_health_endpoint_survives_task_errors(self):
+        with patch('core.views.process_dispatch', side_effect=RuntimeError('boom')):
+            r = self.client.get('/api/health/')
+        self.assertEqual(r.status_code, 200)

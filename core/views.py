@@ -113,6 +113,24 @@ class LoginView(ObtainAuthToken):
         return Response({'token': token.key})
 
 
+class HealthView(APIView):
+    """Appelé toutes les 10 minutes par GitHub Actions : garde Render éveillé et fait avancer
+    les tâches automatiques (propositions de courses expirées, alertes de retard d'enlèvement)."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'health'
+
+    def get(self, request):
+        import logging
+        try:
+            process_dispatch()
+            notify_overdue_pickups()
+        except Exception:  # le réveil ne doit jamais échouer à cause d'une tâche
+            logging.getLogger(__name__).exception('Tâches automatiques en échec')
+        return Response({'status': 'ok', 'time': timezone.now()})
+
+
 class GeocodeView(APIView):
     """Adresses pour le formulaire de commande : ?q=texte (recherche) ou ?lat=&lon= (adresse d'un point)."""
     permission_classes = [AllowAny]

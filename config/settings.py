@@ -151,6 +151,7 @@ REST_FRAMEWORK = {
         'public_registration': '5/hour',
         'public_order': '5/hour',
         'geocoding': '300/hour',
+        'health': '60/hour',
         'driver_location': '180/hour',
         'driver_offers': '600/hour',
         'driver_offer_response': '120/hour',

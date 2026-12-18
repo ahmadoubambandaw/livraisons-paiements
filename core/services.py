@@ -25,7 +25,7 @@ def audit(user, action, obj, **details):
                             object_id=str(obj.pk), details=details)
 
 
-def create_priced_order(*, customer, items_description, delivery_zone, **order_fields):
+def create_priced_order(*, customer, delivery_zone, items_description="", **order_fields):
     # Le client paie par QR uniquement le tarif de la zone : le prix du colis n'est ni saisi ni encaissé ici.
     delivery_fee = delivery_zone.fee
     order = Order.objects.create(
