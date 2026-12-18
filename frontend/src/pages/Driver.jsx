@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, CheckCircle2, Wallet } from 'lucide-react';
 import QRCode from 'qrcode';
+import AppAlerts from '../AppAlerts';
 import { api } from '../api';
 import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS } from '../ui';
 
@@ -60,6 +61,23 @@ function PayLinkScreen({ order, onClose, onPaid }) {
         {link && <a className="btn ghost" href={link.checkout_url} target="_blank" rel="noreferrer">Ouvrir la page de paiement</a>}
       </>)}
     </div>
+  );
+}
+
+/* Gains du livreur : solde à recevoir, totaux et versements reçus. */
+function MyEarnings({ data }) {
+  if (!data) return <Skeleton rows={2} />;
+  const rule = data.rule.mode === 'fixed' ? `${money(data.rule.value)} par course livrée` : `${data.rule.value} % du tarif de livraison`;
+  return (
+    <section className="my-earnings" aria-label="Mes gains">
+      <div className="my-earnings-main"><small>À RECEVOIR</small><b>{money(data.balance)}</b><span>Rémunération : {rule}</span></div>
+      <div className="my-earnings-grid">
+        <div><b>{money(data.today)}</b><span>Aujourd'hui</span></div>
+        <div><b>{money(data.week)}</b><span>Cette semaine</span></div>
+        <div><b>{money(data.month)}</b><span>Ce mois · {data.deliveries_month} course(s)</span></div>
+      </div>
+      {data.payouts.length > 0 && <p className="my-earnings-last">Dernier versement reçu : <b>{money(data.payouts[0].amount)}</b> le {new Date(data.payouts[0].paid_at).toLocaleDateString('fr-FR')}</p>}
+    </section>
   );
 }
 
@@ -159,6 +177,7 @@ export default function Driver({ me }) {
   const [accounts] = useLoad('/merchant-accounts/');
   const [payOptions] = useLoad('/public/payment-options/');
   const [payOrder, setPayOrder] = useState(null);
+  const [gains, reloadGains] = useLoad('/driver/earnings/');
   const [tab, setTab] = useState('live');
   const [qr, setQr] = useState(false);
   const [sheet, setSheet] = useState(null);
@@ -298,7 +317,7 @@ export default function Driver({ me }) {
     <div className="driver">
       <BrandWatermark className="brand-watermark-driver" />
       <div className="driver-head">
-        <div><Tag tone="dark">{tab === 'live' ? 'Mes missions' : 'Terminées'}</Tag>
+        <div><Tag tone="dark">{tab === 'live' ? 'Mes missions' : 'Mes gains'}</Tag>
           <h1>Bonjour {me.first_name || me.username},<span className="accent">{live.length ? `${live.length} mission(s) en cours` : 'pas de mission en cours'}</span></h1>
           {live.length > 0 && <p>{money(toCollect)} à faire payer par QR aujourd'hui</p>}</div>
         <div className="driver-controls">
@@ -310,6 +329,7 @@ export default function Driver({ me }) {
       </div>
       <p className="availability-note">Votre position est partagée uniquement pendant votre disponibilité et tant que l’application reste ouverte.</p>
       <ErrorNote>{availabilityError}</ErrorNote>
+      <AppAlerts role="driver" />
       {offers.map((offer) => {
         const o = offer.order;
         const pickup = o.pickup_latitude != null && o.pickup_longitude != null
@@ -347,6 +367,7 @@ export default function Driver({ me }) {
         </section>
       ))}
       <ErrorNote>{err}</ErrorNote>
+      {tab === 'done' && <MyEarnings data={gains} />}
       {!orders ? <Skeleton rows={3} /> : list.length === 0 ? (
         <Empty title={tab === 'live' ? 'Pas de mission pour le moment' : 'Aucune livraison terminée'} text={tab === 'live' ? 'Les courses acceptées apparaîtront ici. Activez votre disponibilité pour recevoir des propositions et voir les colis libres.' : ''} />
       ) : list.map((o) => <Mission key={o.id} o={o} step={step} onSheet={(mode, order) => setSheet({ mode, order })} onRefuse={(order) => { setRefusalOrder(order); setRefusalReason(''); setRefusalError(''); }} onPay={payOptions?.online ? setPayOrder : null} />)}
@@ -354,7 +375,7 @@ export default function Driver({ me }) {
       <nav className="driver-tabs" aria-label="Navigation livreur">
         <button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}><Bike size={20} />En cours{live.length > 0 && <span className="nav-badge">{live.length}</span>}</button>
         <button className="qr-tab" onClick={() => setQr(true)}><QrCode size={24} /><span>QR code</span></button>
-        <button className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}><CheckCircle2 size={20} />Terminées</button>
+        <button className={tab === 'done' ? 'on' : ''} onClick={() => { setTab('done'); reloadGains(); }}><Wallet size={20} />Mes gains</button>
       </nav>
       {qr && <QrScreen accounts={accounts} onClose={() => setQr(false)} />}
       {payOrder && <PayLinkScreen order={payOrder} onClose={() => setPayOrder(null)} onPaid={reload} />}

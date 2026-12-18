@@ -1880,3 +1880,39 @@ body:has(.driver) { background: #F5F8F5; }
 .btn.pay-collect { width: 100%; justify-content: center; margin: 4px 0 10px; background: var(--wave); color: #fff; border: 0; }
 .pay-done { display: grid; justify-items: center; gap: 12px; color: var(--ok); }
 .pay-done h2, .pay-done p { color: var(--ink); }
+
+/* Statistiques */
+.stats.stats-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 700px) { .stats.stats-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.panel-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.bar-chart { position: relative; }
+.bar-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.bar-chart .bar { fill: var(--baobab); transition: fill .12s; }
+.bar-chart .bar.on { fill: var(--baobab-deep); }
+.bar-chart .grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.bar-chart .axis { stroke: var(--line); }
+.bar-chart text { font: 500 11px var(--font); fill: var(--muted); }
+.bar-chart g:focus { outline: none; }
+.bar-tip { position: absolute; top: 0; transform: translateX(-50%); display: grid; gap: 2px; padding: 8px 10px; background: var(--ink); color: #fff; border-radius: 10px; font-size: 12px; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow); }
+.table tr.clickable { cursor: pointer; }
+.table tr.clickable:hover { background: var(--baobab-soft); }
+
+/* Gains du livreur */
+.my-earnings { display: grid; gap: 12px; padding: 18px; margin: 12px 0 16px; border-radius: 18px; background: #0b2a21; color: #fff; }
+.my-earnings-main { display: grid; gap: 2px; }
+.my-earnings-main small { color: #8fb3a7; font-weight: 700; letter-spacing: .06em; }
+.my-earnings-main b { font: 800 32px var(--font-h); color: var(--glow-soft); }
+.my-earnings-main span, .my-earnings-last { color: #b9d2c8; font-size: 13px; }
+.my-earnings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.my-earnings-grid div { display: grid; gap: 2px; padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.my-earnings-grid b { font-size: 15px; }
+.my-earnings-grid span { font-size: 11px; color: #8fb3a7; }
+
+/* Application installable et alertes */
+.app-alerts { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin: 10px 0; border-radius: 16px; background: #fff8ec; border: 1px solid #f1dcb4; color: var(--ink); }
+.app-alerts > svg { flex: none; color: var(--om); margin-top: 2px; }
+.app-alerts > div { display: grid; gap: 4px; }
+.app-alerts span { font-size: 13px; color: var(--muted); }
+.app-alerts-ios { display: inline-flex; gap: 6px; align-items: center; }
+.app-alerts-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.app-alerts-msg { color: var(--ink) !important; font-weight: 600; }

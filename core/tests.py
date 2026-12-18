@@ -1286,3 +1286,108 @@ class PayTechTests(BaseCase):
             'payment_choice': 'online'}, format='json')
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(Order.objects.get(pk=r.data['id']).payment_choice, 'online')
+
+
+class DriverEarningsTests(BaseCase):
+    def _deliver(self, amount=2000, driver=None):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        order = self.order(amount, driver=driver or self.d1)
+        services.add_delivery_event(order, Order.DeliveryStatus.DELIVERED, driver or self.d1,
+                                    proof=SimpleUploadedFile('p.jpg', b'x', content_type='image/jpeg'))
+        return order
+
+    def test_rule_applies_to_delivery_and_recomputes_unpaid(self):
+        from core.models import DriverEarning
+        self.client.force_authenticate(self.admin)
+        r = self.client.put('/api/pay-settings/', {'mode': 'percent', 'value': 70}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        order = self._deliver(2000)
+        self.assertEqual(DriverEarning.objects.get(order=order).amount, 1400)
+        r = self.client.put('/api/pay-settings/', {'mode': 'fixed', 'value': 1000}, format='json')
+        self.assertEqual(r.data['recomputed'], 1)
+        self.assertEqual(DriverEarning.objects.get(order=order).amount, 1000)
+        self.assertEqual(self.client.put('/api/pay-settings/', {'mode': 'percent', 'value': 150},
+                                         format='json').status_code, 400)
+
+    def test_payout_settles_balance_and_freezes_amounts(self):
+        from core.models import DriverEarning
+        self.client.force_authenticate(self.admin)
+        self.client.put('/api/pay-settings/', {'mode': 'fixed', 'value': 1500}, format='json')
+        self._deliver(); self._deliver(); self._deliver(driver=self.d2)
+        rows = {r['driver']: r for r in self.client.get('/api/earnings/').data['drivers']}
+        self.assertEqual((rows[self.d1.pk]['unpaid_total'], rows[self.d1.pk]['unpaid_count']), (3000, 2))
+        r = self.client.post('/api/earnings/payouts/', {'driver': self.d1.pk, 'method': 'wave'}, format='json')
+        self.assertEqual((r.status_code, r.data['amount']), (201, 3000))
+        again = self.client.post('/api/earnings/payouts/', {'driver': self.d1.pk}, format='json')
+        self.assertEqual(again.status_code, 400)
+        self.client.put('/api/pay-settings/', {'mode': 'fixed', 'value': 9999}, format='json')
+        self.assertEqual(sorted(DriverEarning.objects.filter(driver=self.d1).values_list('amount', flat=True)),
+                         [1500, 1500])  # déjà payés : figés
+        self.client.force_authenticate(self.d2)
+        mine = self.client.get('/api/driver/earnings/').data
+        self.assertEqual(mine['balance'], 9999)
+        self.assertEqual(self.client.get('/api/earnings/').status_code, 403)
+
+    def test_stats_period_totals(self):
+        self.client.force_authenticate(self.admin)
+        self.client.put('/api/pay-settings/', {'mode': 'fixed', 'value': 500}, format='json')
+        paid = self._deliver(2000)
+        paid.payment_status = Order.PaymentStatus.CONFIRMED
+        paid.delivery_zone = self.zone
+        paid.save()
+        self._deliver(3000)
+        failed = self.order(2000, driver=self.d2)
+        failed.delivery_status = Order.DeliveryStatus.FAILED
+        failed.save()
+        r = self.client.get('/api/stats/')
+        self.assertEqual(r.status_code, 200)
+        t = r.data['totals']
+        self.assertEqual((t['orders'], t['delivered'], t['failed'], t['revenue'], t['unpaid_delivered']),
+                         (3, 2, 1, 2000, 3000))
+        self.assertEqual((t['success_rate'], t['driver_earnings'], t['margin']), (67, 1000, 1000))
+        self.assertEqual(len(r.data['series']), 30)
+        self.assertEqual(r.data['drivers'][0]['delivered'], 2)
+        self.assertEqual(self.client.get('/api/stats/?start=2024-01-01&end=2025-12-31').data['granularity'], 'month')
+
+
+class PushAlertTests(BaseCase):
+    make_available = AutomaticDispatchTests.make_available
+    SUB = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh': 'BPk', 'auth': 'au'}}
+
+    def test_key_is_created_once_and_subscription_saved(self):
+        self.client.force_authenticate(self.d1)
+        k1 = self.client.get('/api/push/key/').data['public_key']
+        k2 = self.client.get('/api/push/key/').data['public_key']
+        self.assertEqual(k1, k2)
+        self.assertEqual(len(k1), 87)  # point P-256 non compressé, base64url
+        self.assertEqual(self.client.post('/api/push/subscribe/', self.SUB, format='json').status_code, 201)
+        self.assertEqual(self.client.post('/api/push/subscribe/', self.SUB, format='json').status_code, 201)
+        self.assertEqual(self.d1.push_subscriptions.count(), 1)
+        bad = self.client.post('/api/push/subscribe/', {'endpoint': 'http://x', 'keys': {}}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
+    @patch('pywebpush.webpush')
+    def test_offer_sends_alert_to_chosen_driver_and_drops_dead_devices(self, webpush):
+        import json as _json
+        from pywebpush import WebPushException
+        from core.models import PushSubscription
+        from core import push
+        push.subscribe(self.d2, self.SUB)
+        push.subscribe(self.d1, {**self.SUB, 'endpoint': 'https://fcm.googleapis.com/fcm/send/other'})
+        order = self.order(5000)
+        order.pickup_latitude, order.pickup_longitude, order.pickup_address = 14.6928, -17.4467, 'Plateau'
+        order.save()
+        self.make_available(self.d1, 14.70, -17.45)
+        self.make_available(self.d2, 14.6929, -17.4468)
+        with self.captureOnCommitCallbacks(execute=True):
+            process_dispatch()
+        self.assertEqual(webpush.call_count, 1)
+        sent = webpush.call_args
+        self.assertEqual(sent.args[0]['endpoint'], self.SUB['endpoint'])
+        self.assertIn('Nouvelle course', _json.loads(sent.kwargs['data'])['title'])
+
+        class Gone:
+            status_code = 410
+        webpush.side_effect = WebPushException('gone', response=Gone())
+        push._send([PushSubscription.objects.get(user=self.d2).pk], {'title': 't'})
+        self.assertFalse(PushSubscription.objects.filter(user=self.d2).exists())

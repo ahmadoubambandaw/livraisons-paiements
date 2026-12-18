@@ -171,7 +171,11 @@ PUBLIC_APP_URL = os.environ.get('PUBLIC_APP_URL', '')
 PAYTECH_API_KEY = os.environ.get('PAYTECH_API_KEY', '')
 PAYTECH_API_SECRET = os.environ.get('PAYTECH_API_SECRET', '')
 PAYTECH_ENV = 'prod' if os.environ.get('PAYTECH_ENV', 'test') == 'prod' else 'test'
-PUBLIC_API_URL = os.environ.get('PUBLIC_API_URL', '')  # ex. https://livraisons-api.onrender.com
+PUBLIC_API_URL = os.environ.get('PUBLIC_API_URL', '')
+# Alertes téléphone (Web Push). Sans variables, les clés sont créées automatiquement en base.
+VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '')
+VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '')
+VAPID_CONTACT = os.environ.get('VAPID_CONTACT') or PUBLIC_APP_URL or 'https://livraisons-api.onrender.com'  # ex. https://livraisons-api.onrender.com
 # SMS clients : désactivés, le client suit sa commande sur la page de suivi. Mettre 1 pour les réactiver.
 CUSTOMER_SMS_ENABLED = os.environ.get('CUSTOMER_SMS_ENABLED', '0') == '1'
 

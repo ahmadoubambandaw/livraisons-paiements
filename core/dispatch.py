@@ -115,6 +115,8 @@ def process_dispatch():
             None, 'delivery.offer.created', offer,
             order=order.pk, driver=driver.pk, expires_at=offer.expires_at.isoformat(),
         )
+        from .push import notify_offer
+        notify_offer(offer)
 
 
 def driver_is_live(driver, now=None):

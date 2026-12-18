@@ -14,9 +14,9 @@ from rest_framework.views import APIView
 from rest_framework.authtoken.models import Token
 from rest_framework.authtoken.views import ObtainAuthToken
 
-from . import assistant, dispatch, paytech, services
+from . import assistant, dispatch, earnings, paytech, push, services
 from .dispatch import process_dispatch
-from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryOffer,
+from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryOffer, DriverPayout, PaySettings,
                      DeliveryZone, DriverDocument, MerchantAccount, Order, PickupLocation,
                      Transaction, User)
 from .notifications import (NotificationDeliveryError, notify_overdue_pickup,
@@ -34,7 +34,8 @@ from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatus
                           PublicFeedbackSerializer, PublicOrderCancelSerializer, PublicOrderSerializer,
                           CustomerFeedbackSerializer, PublicTrackingLiveSerializer,
                           CustomerNotificationRetrySerializer, CustomerNotificationSerializer,
-                          OnlinePaymentStartSerializer, PublicPaymentSerializer)
+                          OnlinePaymentStartSerializer, PublicPaymentSerializer,
+                          PaySettingsSerializer, PayoutSerializer)
 
 T, O = Transaction.Status, Order.PaymentStatus
 
@@ -398,6 +399,7 @@ class PublicOrderView(APIView):
             services.audit(None, 'order.created.public', order, amount=str(order.amount),
                            delivery_zone=order.delivery_zone.name,
                            delivery_fee=str(order.delivery_fee))
+            push.notify_admins_new_order(order)
         process_dispatch()
         sms_status = order.notifications.filter(
             event_status=Order.DeliveryStatus.CREATED
@@ -1090,6 +1092,132 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = AuditLog.objects.all()
     serializer_class = AuditLogSerializer
     permission_classes = [IsAdminRole]
+
+
+class PushKeyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response({'public_key': push.public_key(),
+                         'subscribed': request.user.push_subscriptions.count()})
+
+
+class PushSubscribeView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            push.subscribe(request.user, request.data, request.META.get('HTTP_USER_AGENT', ''))
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': 'Alertes activées sur cet appareil.'}, status=status.HTTP_201_CREATED)
+
+    def delete(self, request):
+        push.unsubscribe(request.user, request.data.get('endpoint'))
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PushTestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not request.user.push_subscriptions.exists():
+            return Response({'detail': 'Aucun appareil abonné.'}, status=status.HTTP_400_BAD_REQUEST)
+        push.notify_users([request.user], title='Nio Far Logistic', body='Les alertes fonctionnent sur ce téléphone ✅',
+                          tag='test')
+        return Response({'detail': 'Alerte de test envoyée.'})
+
+
+class StatsView(APIView):
+    """Chiffres sur une période : ?start=AAAA-MM-JJ&end=AAAA-MM-JJ (30 derniers jours par défaut)."""
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        from datetime import date, timedelta
+        from . import stats
+        today = timezone.localdate()
+        try:
+            end = date.fromisoformat(request.query_params.get('end') or today.isoformat())
+            start = date.fromisoformat(request.query_params.get('start') or (end - timedelta(days=29)).isoformat())
+        except ValueError:
+            return Response({'detail': 'Dates invalides (format AAAA-MM-JJ).'}, status=status.HTTP_400_BAD_REQUEST)
+        if start > end:
+            start, end = end, start
+        if (end - start).days > 731:
+            return Response({'detail': 'Période limitée à deux ans.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(stats.compute(start, end))
+
+
+class PaySettingsView(APIView):
+    """Règle de rémunération des livreurs : lecture pour tous, modification par l'admin."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        rule = PaySettings.current()
+        return Response({'mode': rule.mode, 'value': rule.value, 'updated_at': rule.updated_at})
+
+    def put(self, request):
+        if not request.user.is_admin_role:
+            return Response({'detail': 'Réservé à l’administrateur.'}, status=status.HTTP_403_FORBIDDEN)
+        s = PaySettingsSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        rule = PaySettings.current()
+        rule.mode, rule.value, rule.updated_by = s.validated_data['mode'], s.validated_data['value'], request.user
+        rule.save()
+        changed = earnings.recompute_unpaid()
+        services.audit(request.user, 'pay_settings.updated', rule, mode=rule.mode, value=str(rule.value),
+                       recomputed=changed)
+        return Response({'mode': rule.mode, 'value': rule.value, 'updated_at': rule.updated_at,
+                         'recomputed': changed})
+
+
+class EarningsView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        rule = PaySettings.current()
+        return Response({
+            'rule': {'mode': rule.mode, 'value': rule.value},
+            'drivers': earnings.balances(),
+            'payouts': [{'id': p.pk, 'driver': p.driver_id,
+                         'driver_name': p.driver.get_full_name() or p.driver.username,
+                         'amount': p.amount, 'method': p.method, 'note': p.note, 'paid_at': p.paid_at}
+                        for p in DriverPayout.objects.select_related('driver')[:30]],
+        })
+
+
+class DriverEarningsDetailView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request, pk):
+        driver = User.objects.filter(pk=pk, role=User.Role.DRIVER).first()
+        if not driver:
+            return Response({'detail': 'Livreur introuvable.'}, status=status.HTTP_404_NOT_FOUND)
+        return Response(earnings.driver_summary(driver))
+
+
+class PayoutView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def post(self, request):
+        s = PayoutSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        try:
+            payout = earnings.pay_driver(s.validated_data['driver'], by=request.user,
+                                         method=s.validated_data['method'], note=s.validated_data['note'])
+        except earnings.PayoutError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        services.audit(request.user, 'driver.payout', payout, driver=payout.driver_id, amount=str(payout.amount))
+        return Response({'id': payout.pk, 'amount': payout.amount, 'paid_at': payout.paid_at},
+                        status=status.HTTP_201_CREATED)
+
+
+class MyEarningsView(APIView):
+    """Le livreur consulte ses gains et ses versements."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(earnings.driver_summary(request.user))
 
 
 class DashboardView(APIView):

@@ -336,3 +336,74 @@ class OnlinePayment(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class PaySettings(models.Model):
+    """Règle de rémunération des livreurs (une seule ligne)."""
+
+    class Mode(models.TextChoices):
+        PERCENT = 'percent', 'Pourcentage du tarif de livraison'
+        FIXED = 'fixed', 'Montant fixe par course'
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    mode = models.CharField(max_length=8, choices=Mode.choices, default=Mode.PERCENT)
+    value = models.DecimalField(max_digits=10, decimal_places=0, default=0,
+                                validators=[MinValueValidator(0)])  # % ou FCFA
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+    def earning_for(self, order):
+        if self.mode == self.Mode.FIXED:
+            return self.value
+        from decimal import ROUND_HALF_UP, Decimal
+        return (Decimal(order.amount) * self.value / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+
+
+class DriverPayout(models.Model):
+    """Versement fait par l'entreprise à un livreur ; solde toutes ses courses non payées."""
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='payouts')
+    amount = models.DecimalField(max_digits=12, decimal_places=0)
+    method = models.CharField(max_length=20, blank=True)  # wave, orange_money, especes
+    note = models.CharField(max_length=300, blank=True)
+    paid_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    paid_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-paid_at']
+
+
+class DriverEarning(models.Model):
+    """Gain d'un livreur pour une course livrée."""
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='earnings')
+    order = models.OneToOneField(Order, on_delete=models.PROTECT, related_name='earning')
+    amount = models.DecimalField(max_digits=12, decimal_places=0, default=0)
+    payout = models.ForeignKey(DriverPayout, null=True, blank=True, on_delete=models.PROTECT,
+                               related_name='earnings')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class WebPushKeys(models.Model):
+    """Clés VAPID des notifications, créées automatiquement au premier besoin (une seule ligne)."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    public_key = models.CharField(max_length=200)
+    private_pem = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PushSubscription(models.Model):
+    """Un téléphone ou navigateur qui accepte les alertes pour un utilisateur."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='push_subscriptions')
+    endpoint = models.TextField()
+    endpoint_hash = models.CharField(max_length=64, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_sent_at = models.DateTimeField(null=True, blank=True)

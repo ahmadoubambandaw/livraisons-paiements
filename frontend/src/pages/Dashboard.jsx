@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AlertTriangle, BellRing, UserX, PackageX, ArrowRightLeft, FileWarning, Plus, Bike, MessageSquareText } from 'lucide-react';
 import { fileStatus } from './Team';
+import AppAlerts from '../AppAlerts';
 import { useLoad, money, timeAgo, userName, Skeleton, ErrorNote, Rail, Badge, PageHead } from '../ui';
 
 const ACTIONS = {
@@ -11,6 +12,8 @@ const ACTIONS = {
   'payment.matched.manual': 'a rapproché manuellement une transaction', 'payment.matched.auto': 'Rapprochement automatique d\'une transaction',
   'driver_document.added': 'a ajouté une pièce au dossier de', 'driver_document.deleted': 'a retiré une pièce du dossier de',
   'merchant_account.updated': 'a modifié un compte marchand', 'user.deactivated': 'a désactivé un utilisateur',
+  'driver.payout': 'a enregistré un versement à un livreur', 'pay_settings.updated': 'a modifié la rémunération des livreurs',
+  'payment.online.started': 'Paiement en ligne ouvert', 'payment.online.paid': 'Paiement en ligne reçu', 'payment.online.cancelled': 'Paiement en ligne annulé',
 };
 export const describe = (l) => ACTIONS[l.action] || l.action;
 
@@ -66,6 +69,8 @@ export default function Dashboard({ go, me }) {
         accent={live.length ? `${live.length} livraison(s) en cours` : 'aucune livraison en cours'}>
         <button className="btn primary" onClick={() => go('orders')}><Plus size={18} />Nouvelle commande</button>
       </PageHead>
+
+      <AppAlerts role="admin" />
 
       <section className="delivery-banner" aria-label="Une livraison en mouvement">
         <div className="delivery-copy"><span className="delivery-eyebrow">Sur la route</span><strong>Vos livraisons avancent.</strong><small>Chaque colis, suivi jusqu’à sa destination.</small></div>

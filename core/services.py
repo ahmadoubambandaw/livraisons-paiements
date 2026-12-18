@@ -117,6 +117,9 @@ def add_delivery_event(order, status, user, note='', proof=None):
     event = DeliveryEvent.objects.create(order=order, status=status, note=note,
                                          author=user, proof=proof or '')
     audit(user, 'delivery.status', order, status=status)
+    if status == Order.DeliveryStatus.DELIVERED:
+        from .earnings import record_earning
+        record_earning(order)
     schedule_customer_notification(order, status)
     return event
 

@@ -530,6 +530,24 @@ class CustomerNotificationRetrySerializer(serializers.Serializer):
     notification_id = serializers.IntegerField(min_value=1)
 
 
+class PaySettingsSerializer(serializers.Serializer):
+    mode = serializers.ChoiceField(choices=[('percent', 'Pourcentage'), ('fixed', 'Montant fixe')])
+    value = serializers.IntegerField(min_value=0, max_value=1_000_000)
+
+    def validate(self, data):
+        if data['mode'] == 'percent' and data['value'] > 100:
+            raise serializers.ValidationError({'value': 'Un pourcentage ne peut pas dépasser 100.'})
+        return data
+
+
+class PayoutSerializer(serializers.Serializer):
+    driver = serializers.PrimaryKeyRelatedField(queryset=User.objects.filter(role='driver'))
+    method = serializers.ChoiceField(choices=[('wave', 'Wave'), ('orange_money', 'Orange Money'),
+                                              ('especes', 'Espèces'), ('autre', 'Autre')], required=False,
+                                     allow_blank=True, default='')
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default='')
+
+
 class OnlinePaymentStartSerializer(serializers.Serializer):
     method = serializers.ChoiceField(choices=MerchantAccount.Provider.choices)
 
