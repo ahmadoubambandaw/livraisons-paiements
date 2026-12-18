@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowLeft, Bike, BriefcaseBusiness, Camera, ShieldCheck, Truck } from 'lucide-react';
 import { api } from '../api';
 import { ErrorNote, Field } from '../ui';
@@ -20,6 +20,48 @@ export default function Register({ onBack }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [reading, setReading] = useState({}); // état de la lecture automatique, par pièce
+  const readRequest = useRef({});
+
+  /* Lit la photo de la pièce et pré-remplit numéro, date d'expiration, nom, immatriculation.
+     Les champs restent modifiables : le livreur vérifie avant d'envoyer. */
+  const readDocument = async (doc, front, back) => {
+    if (!doc.number || !front) return;
+    const requestId = (readRequest.current[doc.kind] || 0) + 1;
+    readRequest.current[doc.kind] = requestId;
+    setReading((value) => ({ ...value, [doc.kind]: { status: 'busy' } }));
+    try {
+      const body = new FormData();
+      body.append('kind', doc.kind);
+      body.append('file', front);
+      if (back) body.append('back_file', back);
+      const data = await api('/auth/read-document/', { method: 'POST', body });
+      if (readRequest.current[doc.kind] !== requestId) return;
+      if (!data.readable) {
+        setReading((value) => ({ ...value, [doc.kind]: { status: 'fail', text: 'Pièce illisible : reprenez une photo nette, bien éclairée, ou saisissez les informations.' } }));
+        return;
+      }
+      setMeta((value) => {
+        const next = { ...value };
+        if (data.number) next[`${doc.kind}_number`] = data.number;
+        if (doc.expiry && data.expires_on) next[`${doc.kind}_expires_on`] = data.expires_on;
+        return next;
+      });
+      setForm((value) => ({
+        ...value,
+        first_name: value.first_name || data.first_name || '',
+        last_name: value.last_name || data.last_name || '',
+        matricule: value.matricule || data.matricule || '',
+      }));
+      const expired = doc.expiry && data.expires_on && data.expires_on < dateMin();
+      setReading((value) => ({ ...value, [doc.kind]: expired
+        ? { status: 'fail', text: 'Cette pièce semble expirée : vérifiez la date ou fournissez une pièce valide.' }
+        : { status: 'ok', text: data.number || data.expires_on ? 'Informations lues automatiquement : vérifiez-les.' : 'Peu d’informations lisibles : complétez à la main.' } }));
+    } catch (x) {
+      if (readRequest.current[doc.kind] !== requestId) return;
+      setReading((value) => ({ ...value, [doc.kind]: { status: 'fail', text: 'Lecture automatique indisponible : saisissez les informations.' } }));
+    }
+  };
   const update = (key) => (e) => setForm((value) => ({ ...value, [key]: e.target.value }));
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setError('');
@@ -66,8 +108,10 @@ export default function Register({ onBack }) {
                     );
                     const required = doc.required !== false || hasPermitDetails;
                     return <div key={doc.kind} className={'register-doc' + (files[doc.kind] ? ' has-file' : '')}>
-                      <label className="register-file"><Camera size={18} /><span>{doc.label}{required ? ' *' : ' (facultatif)'}</span><small>{files[doc.kind]?.name || 'Ajouter une photo lisible'}</small><input required={required} type="file" accept="image/*" capture={doc.kind === 'photo' ? 'user' : 'environment'} onChange={(e) => setFiles({ ...files, [doc.kind]: e.target.files?.[0] })} /></label>
-                      {doc.back && <label className="register-file"><Camera size={18} /><span>Verso (facultatif)</span><small>{files[doc.back]?.name || 'Ajouter le verso'}</small><input type="file" accept="image/*" capture="environment" onChange={(e) => setFiles({ ...files, [doc.back]: e.target.files?.[0] })} /></label>}
+                      <label className="register-file"><Camera size={18} /><span>{doc.label}{required ? ' *' : ' (facultatif)'}</span><small>{files[doc.kind]?.name || 'Ajouter une photo lisible'}</small><input required={required} type="file" accept="image/*" capture={doc.kind === 'photo' ? 'user' : 'environment'} onChange={(e) => { const file = e.target.files?.[0]; setFiles({ ...files, [doc.kind]: file }); readDocument(doc, file, doc.back && files[doc.back]); }} /></label>
+                      {doc.back && <label className="register-file"><Camera size={18} /><span>Verso (facultatif)</span><small>{files[doc.back]?.name || 'Ajouter le verso'}</small><input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; setFiles({ ...files, [doc.back]: file }); if (files[doc.kind]) readDocument(doc, files[doc.kind], file); }} /></label>}
+                      {reading[doc.kind] && <p className={'doc-reading ' + reading[doc.kind].status} role="status">
+                        {reading[doc.kind].status === 'busy' ? 'Lecture de la pièce…' : reading[doc.kind].text}</p>}
                       {doc.number && <Field label={doc.number}><input required={required} value={meta[`${doc.kind}_number`] || ''} onChange={(e) => setMeta({ ...meta, [`${doc.kind}_number`]: e.target.value })} /></Field>}
                       {doc.expiry && <Field label="Date d’expiration"><input required={required} type="date" min={dateMin()} value={meta[`${doc.kind}_expires_on`] || ''} onChange={(e) => setMeta({ ...meta, [`${doc.kind}_expires_on`]: e.target.value })} /></Field>}
                     </div>;

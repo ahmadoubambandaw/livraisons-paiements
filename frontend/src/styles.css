@@ -1838,3 +1838,9 @@ body:has(.driver) { background: #F5F8F5; }
 .leaflet-tooltip.zone-tooltip { padding: 3px 8px; border: 0; border-radius: 6px; background: rgba(23, 80, 58, .88); color: #fff; font-size: 11px; font-weight: 600; box-shadow: none; }
 .leaflet-tooltip.zone-tooltip::before { display: none; }
 .zone-map-fields { display: grid; gap: 10px; }
+
+/* Lecture automatique des pièces à l'inscription */
+.doc-reading { margin: 4px 0 0; font-size: 13px; }
+.doc-reading.busy { color: var(--muted, #5b6b66); }
+.doc-reading.ok { color: #0f6e4e; }
+.doc-reading.fail { color: #a3361f; }

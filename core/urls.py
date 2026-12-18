@@ -15,6 +15,7 @@ router.register('audit-logs', views.AuditLogViewSet)
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
+    path('auth/read-document/', views.DocumentReadView.as_view()),
     path('auth/register/', views.AccountRegistrationView.as_view()),
     path('tracking/', views.PublicTrackingView.as_view()),
     path('tracking/live/', views.PublicTrackingLiveView.as_view()),

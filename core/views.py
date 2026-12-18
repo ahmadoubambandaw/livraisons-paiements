@@ -158,6 +158,25 @@ class GeocodeView(APIView):
                             status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
+class DocumentReadView(APIView):
+    """Inscription livreur : lit la photo d'une pièce et renvoie les champs à pré-remplir."""
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'document_reading'
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request):
+        from .document_reader import DocumentReadError, read_document
+        from .serializers import DocumentReadSerializer
+        serializer = DocumentReadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            return Response(read_document(values['kind'], values['file'], values.get('back_file')))
+        except DocumentReadError as error:
+            return Response({'detail': str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+
 class AccountRegistrationView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]

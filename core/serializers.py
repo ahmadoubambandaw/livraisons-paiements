@@ -275,6 +275,18 @@ class AssistantMatchPaymentSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=3, max_length=1000)
 
 
+class DocumentReadSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=['cni', 'permis', 'carte_grise', 'assurance'])
+    file = serializers.ImageField()
+    back_file = serializers.ImageField(required=False)
+
+    def validate(self, data):
+        for field in ('file', 'back_file'):
+            if data.get(field) and data[field].size > MAX_DOC_SIZE:
+                raise serializers.ValidationError({field: 'Image trop lourde (8 Mo maximum).'})
+        return data
+
+
 class AccountRegistrationSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=User.Role.choices)
     first_name = serializers.CharField(max_length=150)

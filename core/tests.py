@@ -995,3 +995,69 @@ class DakarZonesAndHealthTests(BaseCase):
         with patch('core.views.process_dispatch', side_effect=RuntimeError('boom')):
             r = self.client.get('/api/health/')
         self.assertEqual(r.status_code, 200)
+
+
+class DocumentReadTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def image(self, name='cni.png'):
+        import io
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new('RGB', (20, 12), 'white').save(buffer, 'PNG')
+        return SimpleUploadedFile(name, buffer.getvalue(), content_type='image/png')
+
+    def gemini_reply(self, output):
+        import io
+        import json
+        body = json.dumps({'candidates': [{'content': {'parts': [{'text': json.dumps(output)}]}}]}).encode()
+        response = io.BytesIO(body)
+        response.__enter__ = lambda *a: response
+        response.__exit__ = lambda *a: False
+        return response
+
+    @override_settings(GEMINI_API_KEY='test-key')
+    def test_cni_fields_are_read_and_cleaned(self):
+        reply = self.gemini_reply({'readable': True, 'number': ' 1 234  5678 90123 ', 'expires_on': '2031-05-20',
+                                   'first_name': 'cheikh ahmadou bamba', 'last_name': 'ndaw', 'matricule': 'X'})
+        with patch('core.document_reader.urllib.request.urlopen', return_value=reply) as urlopen:
+            r = self.client.post('/api/auth/read-document/', {'kind': 'cni', 'file': self.image(),
+                                                              'back_file': self.image('verso.png')})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data, {'readable': True, 'number': '1 234 5678 90123', 'expires_on': '2031-05-20',
+                                  'first_name': 'Cheikh Ahmadou Bamba', 'last_name': 'NDAW'})
+        sent = urlopen.call_args[0][0]
+        self.assertEqual(sent.get_header('X-goog-api-key'), 'test-key')
+        self.assertNotIn('test-key', sent.full_url)
+
+    @override_settings(GEMINI_API_KEY='test-key')
+    def test_carte_grise_returns_matricule_and_ignores_bad_date(self):
+        reply = self.gemini_reply({'readable': True, 'number': 'CG-778', 'expires_on': '20/05/2031',
+                                   'first_name': '', 'last_name': '', 'matricule': 'dk-1234-ab'})
+        with patch('core.document_reader.urllib.request.urlopen', return_value=reply):
+            r = self.client.post('/api/auth/read-document/', {'kind': 'carte_grise', 'file': self.image()})
+        self.assertEqual(r.data, {'readable': True, 'number': 'CG-778', 'matricule': 'DK-1234-AB'})
+
+    @override_settings(GEMINI_API_KEY='test-key')
+    def test_unreadable_document(self):
+        reply = self.gemini_reply({'readable': False, 'number': '', 'expires_on': '', 'first_name': '',
+                                   'last_name': '', 'matricule': ''})
+        with patch('core.document_reader.urllib.request.urlopen', return_value=reply):
+            r = self.client.post('/api/auth/read-document/', {'kind': 'permis', 'file': self.image()})
+        self.assertEqual(r.data, {'readable': False})
+
+    @override_settings(GEMINI_API_KEY='')
+    def test_not_configured_returns_503(self):
+        r = self.client.post('/api/auth/read-document/', {'kind': 'cni', 'file': self.image()})
+        self.assertEqual(r.status_code, 503)
+
+    def test_rejects_non_image_and_unknown_kind(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        r = self.client.post('/api/auth/read-document/', {'kind': 'cni',
+                                                          'file': SimpleUploadedFile('a.txt', b'hello', 'text/plain')})
+        self.assertEqual(r.status_code, 400)
+        r = self.client.post('/api/auth/read-document/', {'kind': 'photo', 'file': self.image()})
+        self.assertEqual(r.status_code, 400)
