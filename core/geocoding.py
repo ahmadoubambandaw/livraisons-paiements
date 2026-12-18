@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 PHOTON_URL = 'https://photon.komoot.io'
 NOMINATIM_URL = 'https://nominatim.openstreetmap.org'
-USER_AGENT = 'NioFaarLogistic/1.0 (geocodage des adresses de livraison)'
+USER_AGENT = 'NioFarLogistic/1.0 (geocodage des adresses de livraison)'
 DAKAR = (14.7167, -17.4677)
 TIMEOUT = 4
 CACHE_SECONDS = 60 * 60 * 24

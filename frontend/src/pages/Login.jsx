@@ -41,7 +41,7 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
       <main className="client-app client-professional">
         <header className="client-app-header">
           <button className="client-icon-button" type="button" onClick={() => { setProfessionalOpen(false); setErr(''); }} aria-label="Retour à l’accueil"><ArrowLeft size={21} /></button>
-          <a className="client-brand" href="#client-home"><img src="/noo-faar-logo.jpeg" alt="" /><span><b>Nio Faar</b><small>Logistic</small></span></a>
+          <a className="client-brand" href="#client-home"><img src="/noo-faar-logo.jpeg" alt="" /><span><b>Nio Far</b><small>Logistic</small></span></a>
           <span className="client-header-spacer" />
         </header>
         <section className="client-professional-content">
@@ -84,7 +84,7 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
     <main className="client-app" id="client-home">
       <header className="client-app-header">
         <button className="client-icon-button" type="button" aria-label={menuOpen ? 'Fermer le menu' : 'Ouvrir le menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={21} /> : <Menu size={21} />}</button>
-        <a className="client-brand" href="#client-home" aria-label="Nio Faar Logistic, accueil"><img src="/noo-faar-logo.jpeg" alt="" /><span><b>Nio Faar</b><small>Logistic</small></span></a>
+        <a className="client-brand" href="#client-home" aria-label="Nio Far Logistic, accueil"><img src="/noo-faar-logo.jpeg" alt="" /><span><b>Nio Far</b><small>Logistic</small></span></a>
         <button className="client-icon-button" type="button" aria-label="Ouvrir l’espace professionnel" onClick={() => setProfessionalOpen(true)}><UserRound size={20} /></button>
         {menuOpen && <nav className="client-menu" aria-label="Menu client">
           <button type="button" onClick={() => { setMenuOpen(false); onOrder(); }}><Package size={18} />Commander une livraison</button>
@@ -102,7 +102,7 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
         </button>
 
         <div className="client-home-heading">
-          <span className="client-eyebrow">NIO FAAR · LIVRAISON</span>
+          <span className="client-eyebrow">NIO FAR · LIVRAISON</span>
           <h1>Où allons-nous&nbsp;?</h1>
           <p>Envoyez un colis en quelques étapes et suivez son trajet jusqu’à sa destination.</p>
         </div>
@@ -140,7 +140,7 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
         <button type="button" onClick={onTrack}><Search size={19} /><span>Suivi</span></button>
         <button type="button" onClick={() => setProfessionalOpen(true)}><UserRound size={19} /><span>Compte pro</span></button>
       </nav>
-      <footer className="client-footer"><span>Nio Faar Logistic</span><button type="button" onClick={onRegister}>Rejoindre notre équipe de livraison <ArrowRight size={14} /></button></footer>
+      <footer className="client-footer"><span>Nio Far Logistic</span><button type="button" onClick={onRegister}>Rejoindre notre équipe de livraison <ArrowRight size={14} /></button></footer>
     </main>
   );
 }

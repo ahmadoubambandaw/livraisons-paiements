@@ -124,7 +124,7 @@ function OrderDetail({ order, onClose, drivers, byId, txs, accounts, allOrders, 
   const trackingUrl = new URL('/', window.location.origin);
   trackingUrl.searchParams.set('suivi', order.id);
   const updateText = CUSTOMER_UPDATES[order.delivery_status] || 'Le statut de votre commande a été mis à jour.';
-  const whatsappText = `Bonjour ${c.name}, ${updateText} Suivez votre colis Nio Faar Logistic (#${order.id}) : ${trackingUrl.toString()}`;
+  const whatsappText = `Bonjour ${c.name}, ${updateText} Suivez votre colis Nio Far Logistic (#${order.id}) : ${trackingUrl.toString()}`;
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(whatsappText)}`;
   const occupied = new Set((allOrders || []).filter((o) => o.id !== order.id && o.driver && ['assigned', 'picked_up', 'on_the_way'].includes(o.delivery_status)).map((o) => o.driver));
   const query = normalizeSearch(driverSearch.trim());

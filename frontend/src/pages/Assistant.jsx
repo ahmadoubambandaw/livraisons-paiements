@@ -71,12 +71,12 @@ export default function Assistant({ isPublic = false, onBack }) {
   return (
     <main className={isPublic ? 'assistant-page public' : 'assistant-page'}>
       <header className="assistant-header">
-        <div className="assistant-brand"><span><Sparkles size={20} /></span><div><b>Assistant Nio Faar</b><small>{isPublic ? 'Aide et suivi client' : 'Assistant de gestion'}</small></div></div>
+        <div className="assistant-brand"><span><Sparkles size={20} /></span><div><b>Assistant Nio Far</b><small>{isPublic ? 'Aide et suivi client' : 'Assistant de gestion'}</small></div></div>
         {isPublic && <button className="assistant-back" onClick={onBack}><ArrowLeft size={16} />Retour</button>}
       </header>
       <section className="assistant-layout">
         <div className="assistant-intro">
-          <span className="assistant-kicker">NIO FAAR LOGISTIC · SÉNÉGAL</span>
+          <span className="assistant-kicker">NIO FAR LOGISTIC · SÉNÉGAL</span>
           <h1>{isPublic ? <>Une question sur<br /><span>votre livraison ?</span></> : <>Votre équipe,<br /><span>mieux coordonnée.</span></>}</h1>
           <p>{isPublic
             ? "Posez une question sur nos livraisons ou demandez de l’aide pour suivre votre colis."

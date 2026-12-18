@@ -83,7 +83,7 @@ export default function Register({ onBack }) {
 
   return (
     <main className="register-page">
-      <header className="tracking-header"><a className="brand tracking-brand" href="#" onClick={(e) => { e.preventDefault(); onBack(); }}><span className="brand-mark"><Truck size={22} /></span><span>Nio Faar <b>Logistic</b></span></a><button className="tracking-back" onClick={onBack}><ArrowLeft size={16} />Connexion</button></header>
+      <header className="tracking-header"><a className="brand tracking-brand" href="#" onClick={(e) => { e.preventDefault(); onBack(); }}><span className="brand-mark"><Truck size={22} /></span><span>Nio Far <b>Logistic</b></span></a><button className="tracking-back" onClick={onBack}><ArrowLeft size={16} />Connexion</button></header>
       <section className="register-card">
         {submitted ? <div className="register-success"><span><ShieldCheck size={28} /></span><p className="login-eyebrow">DEMANDE REÇUE</p><h1>Merci, votre demande est envoyée.</h1><p>Votre compte sera activé après vérification par l’administration. Vous pourrez vous connecter avec l’identifiant choisi dès validation.</p><button className="btn primary" onClick={onBack}><ArrowLeft size={17} />Retour à la connexion</button></div> : <>
           <div className="register-heading"><span className="login-eyebrow">ESPACE PROFESSIONNEL</span><h1>Créer un compte</h1><p>Choisissez votre profil. Toute demande doit être validée par l’administration avant l’accès.</p></div>
@@ -124,7 +124,7 @@ export default function Register({ onBack }) {
           </form>
         </>}
       </section>
-      <footer className="tracking-footer">Nio Faar Logistic <span>·</span> Sénégal</footer>
+      <footer className="tracking-footer">Nio Far Logistic <span>·</span> Sénégal</footer>
     </main>
   );
 }

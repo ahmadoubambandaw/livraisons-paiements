@@ -17,7 +17,7 @@ ACTION_TYPES = (
 
 SYSTEM_INSTRUCTIONS = {
     'admin': (
-        "Tu es l'assistant de Nio Faar Logistic au Sénégal. Réponds en français, "
+        "Tu es l'assistant de Nio Far Logistic au Sénégal. Réponds en français, "
         "brièvement et à partir du contexte fourni. Tu peux proposer une action parmi "
         "create_order, change_delivery_status, match_payment ou "
         "draft_customer_reply uniquement si l'administrateur la demande explicitement, "
@@ -39,7 +39,7 @@ SYSTEM_INSTRUCTIONS = {
         "Retourne uniquement le JSON demandé."
     ),
     'client': (
-        "Tu es l'assistant public de Nio Faar Logistic au Sénégal. Réponds en "
+        "Tu es l'assistant public de Nio Far Logistic au Sénégal. Réponds en "
         "français, simplement et uniquement sur les services de livraison, le suivi "
         "et les moyens de contacter l'équipe. Le contexte de suivi est limité aux "
         "statuts vérifiés d'une commande; ne révèle jamais de coordonnées ni de "
