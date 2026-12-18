@@ -37,6 +37,7 @@ export default function Assistant({ isPublic = false, onBack }) {
       setMessages((items) => [...items, {
         role: 'assistant',
         text: result.reply,
+        fallback: Boolean(result.fallback),
         action: result.action,
         actionJson: result.action?.type !== 'none' ? JSON.stringify(result.action.data, null, 2) : '',
       }]);
@@ -102,6 +103,7 @@ export default function Assistant({ isPublic = false, onBack }) {
             {messages.map((item, index) => (
               <article key={`${index}-${item.role}`} className={`assistant-message ${item.role}`}>
                 <p>{item.text}</p>
+                {item.fallback && <small className="assistant-fallback">Réponse automatique : l’assistant IA est très demandé en ce moment.</small>}
                 {item.action?.type !== 'none' && item.action && (
                   <div className="assistant-proposal">
                     <b>{ACTION_LABELS[item.action.type] || 'Action proposée'}</b>

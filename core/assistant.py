@@ -108,7 +108,7 @@ def answer(*, role, message, context):
     }
     from .gemini import GeminiError, generate_json
     try:
-        output = generate_json(payload, timeout=18, budget=50)
+        output = generate_json(payload, timeout=15, budget=30 if role != 'admin' else 50)
     except GeminiError as error:
         logger.warning('Assistant IA en échec : %s (%s) modèles %s', error.reason, str(error)[:200],
                        getattr(error, 'tried', []))

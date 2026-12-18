@@ -900,6 +900,10 @@ class AssistantChatView(APIView):
         try:
             result = assistant.answer(role=role, message=data['message'], context=context)
         except assistant.AssistantError as error:
+            if role != 'admin':  # le client a toujours une réponse utile, même sans Gemini
+                from . import assistant_faq
+                return Response({'reply': assistant_faq.answer(data['message']),
+                                 'action': {'type': 'none', 'data': {}}, 'fallback': True, 'reason': error.reason})
             return Response({'detail': str(error), 'reason': error.reason},
                             status=status.HTTP_503_SERVICE_UNAVAILABLE)
 

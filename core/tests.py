@@ -1594,9 +1594,27 @@ class GeminiThinkingTests(BaseCase):
     def test_timeout_message_is_explicit(self):
         from core.gemini import GeminiError
         with patch('core.gemini.generate_json', side_effect=GeminiError('timed out')):
+            self.client.force_authenticate(self.admin)
             r = self.client.post('/api/assistant/chat/', {'message': 'Bonjour', 'consent': True}, format='json')
         self.assertEqual((r.status_code, r.data['reason']), (503, 'TIMEOUT'))
         self.assertIn('trop de temps', r.data['detail'])
+
+    @override_settings(GEMINI_API_KEY='k')
+    def test_client_gets_faq_answer_when_gemini_is_down(self):
+        from core.gemini import GeminiError
+        from core.models import CompanyInfo
+        DeliveryZone.objects.create(name='Pikine', fee=2500)
+        CompanyInfo.objects.update_or_create(pk=1, defaults={'phone': '77 000 00 00'})
+        with patch('core.gemini.generate_json', side_effect=GeminiError('timed out')):
+            r = self.client.post('/api/assistant/chat/', {'message': 'Quel est le prix pour Pikine ?', 'consent': True},
+                                 format='json')
+            s = self.client.post('/api/assistant/chat/', {'message': 'Où est mon colis ?', 'consent': True},
+                                 format='json')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data['fallback'])
+        self.assertIn('Pikine : 2 500 F', r.data['reply'])
+        self.assertIn('77 000 00 00', r.data['reply'])
+        self.assertIn('Suivre un colis', s.data['reply'])
 
 
 class GeminiOverloadFallbackTests(APITestCase):
