@@ -556,6 +556,14 @@ class PublicRatingSerializer(PublicTrackingSerializer):
     comment = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
 
 
+class CompanyInfoSerializer(serializers.ModelSerializer):
+    class Meta:
+        from .models import CompanyInfo
+        model = CompanyInfo
+        fields = ['name', 'address', 'phone', 'email', 'ninea', 'rccm', 'legal_mention', 'updated_at']
+        read_only_fields = ['updated_at']
+
+
 class PaySettingsSerializer(serializers.Serializer):
     mode = serializers.ChoiceField(choices=[('percent', 'Pourcentage'), ('fixed', 'Montant fixe')])
     value = serializers.IntegerField(min_value=0, max_value=1_000_000)

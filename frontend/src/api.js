@@ -31,3 +31,20 @@ export async function api(path, opts = {}) {
   }
   return data;
 }
+
+export const apiUrl = (path) => BASE + path;
+
+/* Téléchargement d'un fichier protégé (reçu, relevé) avec le jeton de connexion. */
+export async function downloadFile(path, fallbackName = 'document.pdf') {
+  const r = await fetch(BASE + path, { headers: token() ? { Authorization: 'Token ' + token() } : {} })
+    .catch(() => { throw new Error('Serveur injoignable. Réessayez dans une minute.'); });
+  if (!r.ok) {
+    const data = await r.json().catch(() => null);
+    throw new Error(data?.detail || `Erreur ${r.status}`);
+  }
+  const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

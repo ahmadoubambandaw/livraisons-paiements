@@ -1437,3 +1437,56 @@ class DriverRatingTests(BaseCase):
         self.client.force_authenticate(self.d1)
         mine = self.client.get('/api/driver/earnings/').data['rating']
         self.assertEqual((mine['average'], mine['count'], mine['recent'][0]['comment']), (1.0, 1, 'Livreur impoli'))
+
+
+class PdfDocumentsTests(BaseCase):
+    def _paid_delivered(self, amount=2000, phone='771234567', name='Boutique Awa'):
+        order = self.order(amount, driver=self.d1)
+        order.pickup_name, order.pickup_phone, order.pickup_address = name, phone, 'Médina'
+        order.delivery_zone = self.zone
+        order.delivery_status = Order.DeliveryStatus.DELIVERED
+        order.save()
+        tx, _ = services.record_transaction(account=self.wave, reference=f'T{order.pk}', amount=amount,
+                                            received_at=timezone.now())
+        order.refresh_from_db()
+        if order.payment_status != Order.PaymentStatus.CONFIRMED:
+            services.manual_match(tx, order, self.admin, 'test')
+            order.refresh_from_db()
+        return order
+
+    def test_customer_receipt_with_signed_link_only_when_paid(self):
+        order = self._paid_delivered()
+        t = self.client.post('/api/tracking/', {'order_id': order.id, 'phone': self.cust.phone}, format='json').data
+        self.assertTrue(t['receipt_available'])
+        r = self.client.get('/api/tracking/receipt/', {'token': t['live_token']})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Content-Type'], 'application/pdf')
+        self.assertTrue(r.content.startswith(b'%PDF'))
+        self.assertIn('REC-', r['Content-Disposition'])
+        self.assertEqual(self.client.get('/api/tracking/receipt/', {'token': 'faux'}).status_code, 403)
+        unpaid = self.order(2000)
+        t2 = self.client.post('/api/tracking/', {'order_id': unpaid.id, 'phone': self.cust.phone}, format='json').data
+        self.assertEqual(self.client.get('/api/tracking/receipt/', {'token': t2['live_token']}).status_code, 404)
+
+    def test_admin_statement_numbering_is_stable(self):
+        self._paid_delivered(2000)
+        self._paid_delivered(3000, phone='77 123 45 67')
+        self._paid_delivered(1500, phone='780000000', name='Autre boutique')
+        self.client.force_authenticate(self.admin)
+        month = timezone.localdate().strftime('%Y-%m')
+        senders = self.client.get('/api/statements/', {'month': month}).data['senders']
+        self.assertEqual([(s['sender_phone'], s['count'], s['total']) for s in senders],
+                         [('771234567', 2, 5000), ('780000000', 1, 1500)])
+        first = self.client.get('/api/statements/pdf/', {'month': month, 'phone': '771234567'})
+        again = self.client.get('/api/statements/pdf/', {'month': month, 'phone': '771234567'})
+        other = self.client.get('/api/statements/pdf/', {'month': month, 'phone': '780000000'})
+        self.assertEqual(first['Content-Disposition'], again['Content-Disposition'])
+        self.assertIn('-001.pdf', first['Content-Disposition'])
+        self.assertIn('-002.pdf', other['Content-Disposition'])
+        self.assertEqual(self.client.get('/api/statements/pdf/', {'month': month, 'phone': '700000000'}).status_code, 404)
+        r = self.client.put('/api/company/', {'name': 'Nio Far Logistic', 'ninea': '123456789', 'address': 'Dakar',
+                                              'phone': '', 'email': '', 'rccm': '', 'legal_mention': 'TVA non applicable'},
+                            format='json')
+        self.assertEqual((r.status_code, r.data['ninea']), (200, '123456789'))
+        self.client.force_authenticate(self.d1)
+        self.assertEqual(self.client.get('/api/statements/').status_code, 403)

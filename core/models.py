@@ -421,3 +421,33 @@ class DriverRating(models.Model):
     class Meta:
         ordering = ['-created_at']
         constraints = [models.CheckConstraint(condition=Q(stars__gte=1) & Q(stars__lte=5), name='rating_stars_1_5')]
+
+
+class CompanyInfo(models.Model):
+    """Coordonnées de l'entreprise imprimées sur les reçus et relevés (une seule ligne)."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    name = models.CharField(max_length=150, default='Nio Far Logistic')
+    address = models.CharField(max_length=300, blank=True)
+    phone = models.CharField(max_length=60, blank=True)
+    email = models.CharField(max_length=150, blank=True)
+    ninea = models.CharField(max_length=60, blank=True)
+    rccm = models.CharField(max_length=60, blank=True)
+    legal_mention = models.CharField(max_length=300, blank=True)  # ex. « TVA non applicable »
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.get_or_create(pk=1)[0]
+
+
+class MonthlyStatement(models.Model):
+    """Relevé mensuel d'un expéditeur : son numéro est attribué une fois et ne change plus."""
+    number = models.CharField(max_length=30, unique=True)
+    month = models.DateField()  # 1er jour du mois
+    sender_phone = models.CharField(max_length=20)  # chiffres seulement
+    sender_name = models.CharField(max_length=150)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-month', 'number']
+        constraints = [models.UniqueConstraint(fields=['month', 'sender_phone'], name='uniq_statement_per_sender_month')]

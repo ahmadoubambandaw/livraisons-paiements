@@ -35,7 +35,7 @@ from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatus
                           CustomerFeedbackSerializer, PublicTrackingLiveSerializer,
                           CustomerNotificationRetrySerializer, CustomerNotificationSerializer,
                           OnlinePaymentStartSerializer, PublicPaymentSerializer,
-                          PaySettingsSerializer, PayoutSerializer, PublicRatingSerializer)
+                          PaySettingsSerializer, PayoutSerializer, PublicRatingSerializer, CompanyInfoSerializer)
 
 T, O = Transaction.Status, Order.PaymentStatus
 
@@ -100,6 +100,7 @@ def _public_tracking_data(order):
         'driver_zone': driver.zone if driver else '',
         'pickup_assigned_at': assigned_at,
         'feedbacks': CustomerFeedbackSerializer(order.feedbacks.all(), many=True).data,
+        'receipt_available': order.payment_status == O.CONFIRMED,
         'can_rate': order.delivery_status == Order.DeliveryStatus.DELIVERED and order.driver_id is not None,
         'rated_driver_name': (order.driver.first_name or order.driver.username) if order.driver_id else '',
         'rating': _rating_of(order),
@@ -277,6 +278,91 @@ class PublicOrderCancelView(APIView):
             return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
         process_dispatch()
         return Response({'detail': 'Commande annulée.'})
+
+
+def _pdf_response(content, filename):
+    from django.http import HttpResponse
+    response = HttpResponse(content, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+class PublicReceiptView(APIView):
+    """Reçu PDF d'une commande payée, pour le client (lien signé de la page de suivi)."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_tracking_live'
+
+    def get(self, request):
+        from . import pdf_documents
+        try:
+            values = signing.loads(request.query_params.get('token', ''), salt='public-tracking-live',
+                                   max_age=24 * 60 * 60)
+        except signing.BadSignature:
+            return Response({'detail': 'Lien expiré. Rouvrez le suivi de votre commande.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        order = _verified_public_order(values)
+        if not order or order.payment_status != O.CONFIRMED:
+            return Response({'detail': 'Le reçu est disponible une fois le paiement confirmé.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        return _pdf_response(*pdf_documents.receipt_pdf(order))
+
+
+class CompanyInfoView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        from .models import CompanyInfo
+        return Response(CompanyInfoSerializer(CompanyInfo.current()).data)
+
+    def put(self, request):
+        from .models import CompanyInfo
+        s = CompanyInfoSerializer(CompanyInfo.current(), data=request.data)
+        s.is_valid(raise_exception=True)
+        s.save()
+        services.audit(request.user, 'company.updated', s.instance)
+        return Response(s.data)
+
+
+def _month_param(request):
+    from datetime import date
+    raw = request.query_params.get('month') or timezone.localdate().strftime('%Y-%m')
+    try:
+        year, month = (int(x) for x in raw.split('-')[:2])
+        return date(year, month, 1)
+    except (ValueError, TypeError):
+        return None
+
+
+class StatementsView(APIView):
+    """Expéditeurs livrés dans le mois (?month=AAAA-MM), pour éditer leurs relevés."""
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        from . import pdf_documents
+        month = _month_param(request)
+        if not month:
+            return Response({'detail': 'Mois invalide (format AAAA-MM).'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'month': month.strftime('%Y-%m'), 'senders': pdf_documents.senders(month)})
+
+
+class StatementPdfView(APIView):
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        from . import pdf_documents
+        month = _month_param(request)
+        if not month:
+            return Response({'detail': 'Mois invalide (format AAAA-MM).'}, status=status.HTTP_400_BAD_REQUEST)
+        result = pdf_documents.statement_pdf(month, request.query_params.get('phone', ''))
+        if not result:
+            return Response({'detail': 'Aucune livraison pour cet expéditeur ce mois-ci.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        content, filename, statement = result
+        services.audit(request.user, 'statement.generated', statement, number=statement.number)
+        return _pdf_response(content, filename)
 
 
 class PublicRatingView(APIView):
@@ -943,7 +1029,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action == 'refuse':
             return [IsAuthenticated()]
-        if self.action in ('list', 'retrieve', 'delivery_status', 'payment_claim', 'payment_link'):
+        if self.action in ('list', 'retrieve', 'delivery_status', 'payment_claim', 'payment_link', 'receipt'):
             return [IsAuthenticated()]
         return [IsAdminRole()]
 
@@ -1064,6 +1150,15 @@ class OrderViewSet(viewsets.ModelViewSet):
         except services.OrderActionError as error:
             return Response({'detail': str(error)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=['get'])
+    def receipt(self, request, pk=None):
+        from . import pdf_documents
+        order = self.get_object()
+        if order.payment_status != O.CONFIRMED:
+            return Response({'detail': 'Le reçu est disponible une fois le paiement confirmé.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return _pdf_response(*pdf_documents.receipt_pdf(order))
 
     @action(detail=True, methods=['post'], url_path='payment-link')
     def payment_link(self, request, pk=None):

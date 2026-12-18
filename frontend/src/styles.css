@@ -1934,3 +1934,9 @@ body:has(.driver) { background: #F5F8F5; }
 .my-rating { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .1); }
 .my-rating span { color: #fff; font-size: 14px; }
 .my-rating small { color: #b9d2c8; }
+
+/* Reçus et relevés */
+.month-pick { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.month-pick input { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-s); font: inherit; background: var(--surface); }
+.receipt-link { justify-content: center; }
+.panel h2 svg { vertical-align: -3px; }

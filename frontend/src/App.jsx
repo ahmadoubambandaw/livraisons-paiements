@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck, Sparkles, MapPin, Banknote, BarChart3, Wallet } from 'lucide-react';
+import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck, Sparkles, MapPin, Banknote, BarChart3, Wallet, FileText } from 'lucide-react';
 import { api, token, clearToken, DEMO } from './api';
 import { ToastProvider, Avatar, BrandWatermark, userName, useLoad } from './ui';
 import Login from './pages/Login';
@@ -18,10 +18,11 @@ import PickupLocation from './pages/PickupLocation';
 import DeliveryZones from './pages/DeliveryZones';
 import Stats from './pages/Stats';
 import Earnings from './pages/Earnings';
+import Documents from './pages/Documents';
 
 const NAV = [
   ['dash', 'Accueil', LayoutGrid], ['orders', 'Commandes', Package], ['stats', 'Statistiques', BarChart3], ['tx', 'Transactions', ArrowRightLeft],
-  ['earnings', 'Gains livreurs', Wallet],
+  ['earnings', 'Gains livreurs', Wallet], ['docs', 'Reçus et relevés', FileText],
   ['pickup', 'Point de collecte', MapPin], ['zones', 'Zones et tarifs', Banknote], ['team', 'Livreurs', Users], ['acc', 'Comptes', QrCode], ['log', 'Journal', ScrollText],
   ['assistant', 'Assistant IA', Sparkles],
 ];
@@ -50,7 +51,7 @@ function Admin({ me, out }) {
   useEffect(() => { const t = setInterval(reloadTx, 30000); return () => clearInterval(t); }, [reloadTx]);
   useEffect(() => { reloadTx(); }, [page, params.open, reloadTx]);
   const badge = { tx: (txs || []).filter((t) => ['to_check', 'unidentified'].includes(t.status)).length };
-  const P = { dash: Dashboard, orders: Orders, tx: Transactions, pickup: PickupLocation, zones: DeliveryZones, stats: Stats, earnings: Earnings, team: Team, acc: Accounts, log: Journal, assistant: Assistant }[page] || Dashboard;
+  const P = { dash: Dashboard, orders: Orders, tx: Transactions, pickup: PickupLocation, zones: DeliveryZones, stats: Stats, earnings: Earnings, docs: Documents, team: Team, acc: Accounts, log: Journal, assistant: Assistant }[page] || Dashboard;
   useEffect(() => { document.title = (NAV.find(([k]) => k === page)?.[1] || 'Accueil') + ' · Nio Far Logistic'; window.scrollTo(0, 0); }, [page]);
   useEffect(() => { if (DEMO) document.title = 'Nio Far Logistic · démo'; }, [page]);
   return (

@@ -12,7 +12,7 @@ const ACTIONS = {
   'payment.matched.manual': 'a rapproché manuellement une transaction', 'payment.matched.auto': 'Rapprochement automatique d\'une transaction',
   'driver_document.added': 'a ajouté une pièce au dossier de', 'driver_document.deleted': 'a retiré une pièce du dossier de',
   'merchant_account.updated': 'a modifié un compte marchand', 'user.deactivated': 'a désactivé un utilisateur',
-  'driver.rated': 'Note client reçue pour la commande', 'driver.payout': 'a enregistré un versement à un livreur',
+  'driver.rated': 'Note client reçue pour la commande', 'statement.generated': 'a édité un relevé mensuel', 'company.updated': 'a modifié les coordonnées de l’entreprise', 'driver.payout': 'a enregistré un versement à un livreur',
    'pay_settings.updated': 'a modifié la rémunération des livreurs',
   'payment.online.started': 'Paiement en ligne ouvert', 'payment.online.paid': 'Paiement en ligne reçu', 'payment.online.cancelled': 'Paiement en ligne annulé',
 };

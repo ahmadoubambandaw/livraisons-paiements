@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation, Wallet, CheckCircle2 } from 'lucide-react';
-import { api } from '../api';
+import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation, Wallet, CheckCircle2, FileDown } from 'lucide-react';
+import { api, apiUrl } from '../api';
 import { Badge, ErrorNote, Field, LABELS, Rail, dateTime, money } from '../ui';
 import TrackingMap from '../TrackingMap';
 import { distanceKm } from '../zones';
@@ -280,6 +280,7 @@ export default function Tracking({ onBack }) {
             <RatingCard key={order.id} order={order} credentials={credentials} onSaved={() => null} />
             <PayCard order={order} credentials={credentials} />
             <div className="tracking-payment"><span>Paiement</span><Badge s={order.payment_status}>{LABELS[order.payment_status] || order.payment_status}</Badge></div>
+            {order.receipt_available && order.live_token && <a className="btn ghost receipt-link" href={apiUrl('/tracking/receipt/?token=' + encodeURIComponent(order.live_token))} download><FileDown size={17} />Télécharger mon reçu (PDF)</a>}
             {order.events?.length > 0 && <ol className="tracking-events">{order.events.map((event, index) => <li key={`${event.status}-${event.created_at}-${index}`}><span className="tracking-event-dot" /><div><b>{LABELS[event.status] || event.status}</b><time>{dateTime(event.created_at)}</time>{event.note && <small>{event.note}</small>}{event.proof && <a className="tracking-proof" href={event.proof} target="_blank" rel="noreferrer"><img src={event.proof} alt="Photo de remise du colis" /><span>Photo de remise</span></a>}</div></li>)}</ol>}
             {order.delivery_status === 'assigned' && order.pickup_assigned_at && <p className="tracking-wait"><MapPin size={16} />Temps d’attente avant récupération : <b>{elapsed(order.pickup_assigned_at, now)}</b></p>}
             <section className="tracking-live-map">

@@ -1,9 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Phone, MapPin, Package, UserRoundCheck, MessageCircle, AlertTriangle } from 'lucide-react';
-import { api } from '../api';
+import { Plus, Search, Phone, MapPin, Package, UserRoundCheck, MessageCircle, AlertTriangle, FileDown } from 'lucide-react';
+import { api, downloadFile } from '../api';
 import AddressPicker from '../AddressPicker';
 import { zoneForPoint } from '../zones';
 import { useLoad, useToast, money, dateTime, userName, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, LABELS, Avatar, Steps, PageHead } from '../ui';
+
+function ReceiptButton({ id }) {
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const get = async () => {
+    setBusy(true);
+    try { await downloadFile(`/orders/${id}/receipt/`, `recu-${id}.pdf`); } catch (x) { toast(x.message, 'warn'); } finally { setBusy(false); }
+  };
+  return <button type="button" className="btn ghost" onClick={get} disabled={busy}><FileDown size={17} />{busy ? 'Préparation…' : 'Reçu de paiement (PDF)'}</button>;
+}
 
 const DELIVERY = [['all', 'Toutes'], ['created', 'Sans livreur'], ['assigned', 'Attribuées'], ['picked_up', 'Récupérées'], ['on_the_way', 'En route'], ['delivered', 'Livrées'], ['failed', 'Échecs'], ['cancelled', 'Annulées']];
 const normalizeSearch = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
@@ -214,6 +224,7 @@ function OrderDetail({ order, onClose, drivers, byId, txs, accounts, allOrders, 
               </button>}
             </article>)}
           </section>}
+          {order.payment_status === 'confirmed' && <ReceiptButton id={order.id} />}
           <a className="btn whatsapp-share" href={whatsappUrl} target="_blank" rel="noreferrer"><MessageCircle size={17} />Partager la mise à jour sur WhatsApp</a>
           <small className="whatsapp-hint">Le message reprend le statut actuel. Vérifiez-le puis envoyez-le dans WhatsApp.</small>
           <dl className="bill">
