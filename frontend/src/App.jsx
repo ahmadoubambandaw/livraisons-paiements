@@ -95,7 +95,15 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [ready, setReady] = useState(false);
   const [showSplash, setShowSplash] = useState(!IS_BOT);
-  const [publicPage, setPublicPage] = useState(() => new URLSearchParams(location.search).has('suivi') ? 'tracking' : 'login');
+  const [publicPage, setPublicPage] = useState(() => {
+    // Liens directs depuis les pages d'information : /?commander, /?suivi, /?aide, /?inscription
+    const q = new URLSearchParams(location.search);
+    if (q.has('suivi')) return 'tracking';
+    if (q.has('commander')) return 'order';
+    if (q.has('aide')) return 'assistant';
+    if (q.has('inscription')) return 'register';
+    return 'login';
+  });
   const boot = useCallback(() => {
     if (!token()) return setReady(true);
     api('/me/').then(setMe).catch(() => clearToken()).finally(() => setReady(true));
@@ -111,6 +119,7 @@ export default function App() {
     document.title = PUBLIC_TITLES[publicPage] || PUBLIC_TITLES.login;
     setRobots(publicPage === 'login' ? 'index, follow' : 'noindex');
   }, [me, publicPage]);
+  const backHome = () => { if (location.search) history.replaceState({}, '', location.pathname + location.hash); setPublicPage('login'); };
   const out = () => { clearToken(); if (!DEMO) location.hash = ''; setMe(null); };
   if (showSplash) return (
     <div className="app-splash" role="status" aria-label="Nio Far Logistic démarre">
@@ -129,9 +138,9 @@ export default function App() {
     <ToastProvider>
       <Suspense fallback={<div className="page-loading" role="status" aria-label="Chargement" />}>
       {!me ? publicPage === 'tracking' ? <Tracking onBack={() => { const url = new URL(location.href); url.searchParams.delete('suivi'); history.replaceState({}, '', url); setPublicPage('login'); }} />
-        : publicPage === 'assistant' ? <Assistant isPublic onBack={() => setPublicPage('login')} />
-        : publicPage === 'order' ? <PublicOrder onBack={() => setPublicPage('login')} />
-        : publicPage === 'register' ? <Register onBack={() => setPublicPage('login')} />
+        : publicPage === 'assistant' ? <Assistant isPublic onBack={backHome} />
+        : publicPage === 'order' ? <PublicOrder onBack={backHome} />
+        : publicPage === 'register' ? <Register onBack={backHome} />
           : <Login onDone={() => { setPublicPage('login'); setReady(false); boot(); }} onTrack={() => setPublicPage('tracking')} onRegister={() => setPublicPage('register')} onAssistant={() => setPublicPage('assistant')} onOrder={() => setPublicPage('order')} />
         : me.role === 'admin' ? <Admin me={me} out={out} />
           : <>

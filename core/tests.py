@@ -1681,3 +1681,13 @@ class AssistantSchemaTests(BaseCase):
                                                                           'reason': ''}}}
         with patch('core.gemini.generate_json', return_value=out):
             self.assertEqual(assistant.answer(role='admin', message='x', context={})['action']['data'], {'order_id': 3})
+
+
+class PublicCompanyTests(APITestCase):
+    def test_public_company_info_without_login(self):
+        from .models import CompanyInfo
+        CompanyInfo.objects.update_or_create(pk=1, defaults={'name': 'Nio Far Logistic', 'phone': '77 000 00 00', 'ninea': '123'})
+        r = self.client.get('/api/public/company/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data['phone'], '77 000 00 00')
+        self.assertEqual(set(r.data), {'name', 'address', 'phone', 'email', 'ninea', 'rccm'})

@@ -478,6 +478,17 @@ class PaymentOptionsView(APIView):
         return Response({'online': paytech.is_configured(), 'methods': ['wave', 'orange_money']})
 
 
+class PublicCompanyView(APIView):
+    """Coordonnées publiques de l'entreprise (mentions légales, contact) pour les pages du site."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        from .models import CompanyInfo
+        info = CompanyInfo.current()
+        return Response({k: getattr(info, k) for k in ('name', 'address', 'phone', 'email', 'ninea', 'rccm')})
+
+
 class PayTechNotificationView(APIView):
     """Notification de paiement (IPN) envoyée par PayTech. Seule preuve acceptée d'un paiement en ligne."""
     permission_classes = [AllowAny]

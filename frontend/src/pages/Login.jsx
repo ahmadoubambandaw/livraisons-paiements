@@ -170,6 +170,7 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
           <div className="client-faq">
             {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
           </div>
+          <a className="client-text-link client-faq-more" href="/faq/">Toutes les questions fréquentes <ArrowRight size={16} /></a>
         </section>
       </section>
 
@@ -178,7 +179,13 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
         <button type="button" onClick={onTrack}><Search size={19} /><span>Suivi</span></button>
         <button type="button" onClick={() => setProfessionalOpen(true)}><UserRound size={19} /><span>Compte pro</span></button>
       </nav>
-      <footer className="client-footer"><span>Nio Far Logistic</span><button type="button" onClick={onRegister}>Rejoindre notre équipe de livraison <ArrowRight size={14} /></button></footer>
+      <footer className="client-footer">
+        <nav className="client-footer-links" aria-label="Pages d'information">
+          <a href="/faq/">Questions fréquentes</a><a href="/devenir-livreur/">Devenir livreur</a><a href="/a-propos/">À propos et contact</a>
+          <a href="/conditions/">Conditions générales</a><a href="/confidentialite/">Confidentialité</a><a href="/mentions-legales/">Mentions légales</a>
+        </nav>
+        <div className="client-footer-bottom"><span>© {new Date().getFullYear()} Nio Far Logistic</span><button type="button" onClick={onRegister}>Rejoindre notre équipe de livraison <ArrowRight size={14} /></button></div>
+      </footer>
     </main>
   );
 }

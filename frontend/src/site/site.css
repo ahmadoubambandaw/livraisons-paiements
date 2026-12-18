@@ -1,0 +1,53 @@
+/* Pages d'information (FAQ, conditions, confidentialité…) */
+:root { --green: #18764f; --ink: #17241d; --muted: #66736b; --line: #e6ece7; --font: Poppins, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--ink); background: #fff; font: 400 15px/1.7 var(--font); }
+a { color: var(--green); }
+.site-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px max(20px, calc((100% - 880px) / 2)); border-bottom: 1px solid var(--line); background: rgba(255,255,255,.96); }
+.site-brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
+.site-brand img { border-radius: 10px; }
+.site-brand span { display: grid; line-height: 1.1; }
+.site-brand b { font: 700 16px Signika, var(--font); }
+.site-brand small { color: var(--muted); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+.site-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 18px; }
+.site-nav a { color: var(--ink); font-size: 13px; font-weight: 500; text-decoration: none; }
+.site-nav a:hover { color: var(--green); }
+.site-main { width: min(880px, calc(100% - 40px)); margin: 0 auto; padding: 40px 0 56px; }
+.site-eyebrow { color: var(--green); font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.site-main h1 { margin: 8px 0 10px; font: 700 clamp(30px, 5vw, 42px)/1.1 Signika, var(--font); letter-spacing: -.02em; }
+.site-lead { margin: 0 0 8px; color: var(--muted); font-size: 16px; }
+.site-updated { color: var(--muted); font-size: 12px; }
+.site-main h2 { margin: 36px 0 8px; font: 700 22px/1.25 Signika, var(--font); }
+.site-main h3 { margin: 22px 0 4px; font-size: 16px; }
+.site-main p, .site-main li { color: #36423b; }
+.site-main ul, .site-main ol { padding-left: 22px; }
+.site-toc { margin: 24px 0 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; background: #f7faf8; }
+.site-toc ol { margin: 6px 0 0; }
+.site-faq details { margin-top: 10px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; }
+.site-faq summary { font-weight: 600; cursor: pointer; }
+.site-faq details p { margin: 8px 0 0; }
+.site-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.site-btn { display: inline-block; padding: 12px 20px; border-radius: 12px; color: #fff; background: var(--green); font-weight: 600; text-decoration: none; }
+.site-btn.ghost { color: var(--green); background: #eaf4ed; }
+.site-card { margin-top: 16px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; }
+.site-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
+.site-card dt { color: var(--muted); }
+.site-card dd { margin: 0; font-weight: 500; }
+.site-card [hidden] { display: none; }
+.site-footer { border-top: 1px solid var(--line); background: #f7faf8; }
+.site-footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; width: min(880px, calc(100% - 40px)); margin: 0 auto; padding: 28px 0 10px; }
+.site-footer-inner p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.site-footer nav { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 26px; }
+.site-footer nav a { color: var(--ink); font-size: 13px; text-decoration: none; }
+.site-footer nav a:hover { color: var(--green); }
+.site-copy { width: min(880px, calc(100% - 40px)); margin: 0 auto; padding: 8px 0 24px; color: var(--muted); font-size: 12px; }
+@media (max-width: 560px) {
+  body { font-size: 14px; }
+  .site-header { flex-wrap: wrap; }
+  .site-nav { justify-content: flex-start; }
+  .site-main { padding-top: 26px; }
+  .site-footer nav { grid-template-columns: 1fr; }
+  .site-card dl { grid-template-columns: 1fr; gap: 0; }
+  .site-card dd { margin-bottom: 8px; }
+}

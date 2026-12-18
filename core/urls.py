@@ -29,6 +29,7 @@ urlpatterns = [
     path('public/orders/', views.PublicOrderView.as_view()),
     path('public/orders/pay/', views.PublicPaymentView.as_view()),
     path('public/payment-options/', views.PaymentOptionsView.as_view()),
+    path('public/company/', views.PublicCompanyView.as_view()),
     path('payments/paytech/ipn/', views.PayTechNotificationView.as_view()),
     path('health/', views.HealthView.as_view()),
     path('geocode/', views.GeocodeView.as_view()),
