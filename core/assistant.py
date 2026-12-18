@@ -64,13 +64,25 @@ RESPONSE_SCHEMA = {
             'type': 'OBJECT',
             'properties': {
                 'type': {'type': 'STRING', 'enum': list(ACTION_TYPES)},
-                'data': {'type': 'OBJECT'},
+                # Champs précis (tous facultatifs) : un objet « libre » fait divaguer le modèle.
+                'data': {'type': 'OBJECT', 'nullable': True, 'properties': {
+                    name: {'type': kind, 'nullable': True} for name, kind in (
+                        ('customer_name', 'STRING'), ('phone', 'STRING'), ('address', 'STRING'),
+                        ('items_description', 'STRING'), ('delivery_zone', 'INTEGER'),
+                        ('pickup_name', 'STRING'), ('pickup_phone', 'STRING'), ('pickup_address', 'STRING'),
+                        ('pickup_latitude', 'NUMBER'), ('pickup_longitude', 'NUMBER'),
+                        ('order_id', 'INTEGER'), ('status', 'STRING'), ('note', 'STRING'),
+                        ('transaction_id', 'INTEGER'), ('reason', 'STRING'), ('message', 'STRING'),
+                    )
+                }},
             },
-            'required': ['type', 'data'],
+            'required': ['type'],
         },
     },
     'required': ['reply', 'action'],
 }
+# Côté client, l'assistant ne fait que répondre : schéma minimal, réponse plus rapide.
+CLIENT_SCHEMA = {'type': 'OBJECT', 'properties': {'reply': {'type': 'STRING'}}, 'required': ['reply']}
 
 
 def answer(*, role, message, context):
@@ -89,31 +101,37 @@ def answer(*, role, message, context):
         }],
         'generationConfig': {
             'responseMimeType': 'application/json',
-            'responseSchema': RESPONSE_SCHEMA,
+            'responseSchema': RESPONSE_SCHEMA if role == 'admin' else CLIENT_SCHEMA,
             'temperature': 0.2,
-            'maxOutputTokens': 2048,
+            'maxOutputTokens': 1024 if role != 'admin' else 2048,
         },
     }
     from .gemini import GeminiError, generate_json
     try:
         output = generate_json(payload, timeout=18, budget=50)
     except GeminiError as error:
-        logger.warning('Assistant IA en échec : %s (%s)', error.reason, str(error)[:200])
+        logger.warning('Assistant IA en échec : %s (%s) modèles %s', error.reason, str(error)[:200],
+                       getattr(error, 'tried', []))
+        if getattr(error, 'tried', None):
+            error.reason = f"{error.reason} · {', '.join(error.tried)}"
         if error.status in (400, 401, 403):
             raise AssistantError("Le fournisseur IA a refusé la demande. Vérifiez la configuration Gemini.",
                                  reason=error.reason) from error
         if error.status == 429:
             raise AssistantError("L'assistant a atteint sa limite d'utilisation Gemini pour le moment. "
                                  "Réessayez dans une minute.", reason=error.reason) from error
-        if error.reason == 'TIMEOUT' or (error.status is None and 'timed out' in str(error).lower()):
+        if error.reason.startswith('TIMEOUT') or (error.status is None and 'timed out' in str(error).lower()):
             raise AssistantError("L'assistant a mis trop de temps à répondre. Réessayez.",
-                                 reason='TIMEOUT') from error
+                                 reason='TIMEOUT' + (f" · {', '.join(error.tried)}" if getattr(error, 'tried', None) else '')) from error
         raise AssistantError("Le fournisseur IA est momentanément indisponible.", reason=error.reason) from error
     if not isinstance(output, dict):
         raise AssistantError("Le fournisseur IA a retourné une réponse invalide.")
 
     reply = output.get('reply')
-    action = output.get('action')
+    action = output.get('action') or {'type': 'none', 'data': {}}
+    if isinstance(action, dict):
+        data = action.get('data') if isinstance(action.get('data'), dict) else {}
+        action = {'type': action.get('type'), 'data': {k: v for k, v in data.items() if v not in (None, '')}}
     if not isinstance(reply, str) or not isinstance(action, dict):
         raise AssistantError("Le fournisseur IA a retourné une réponse invalide.")
     if action.get('type') not in ACTION_TYPES or not isinstance(action.get('data'), dict):

@@ -184,4 +184,6 @@ def generate_json(payload, timeout=20, budget=50):
         except json.JSONDecodeError as error:
             logger.warning('Gemini : JSON illisible')
             raise GeminiError('Réponse illisible du modèle.', reason='BAD_JSON') from error
-    raise last_error or GeminiError('timed out', reason='TIMEOUT')
+    error = last_error or GeminiError('timed out', reason='TIMEOUT')
+    error.tried = tried  # pour le diagnostic : modèles essayés
+    raise error

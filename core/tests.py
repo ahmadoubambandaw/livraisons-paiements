@@ -1639,3 +1639,27 @@ class GeminiOverloadFallbackTests(APITestCase):
             with self.assertRaises(gemini.GeminiError):
                 gemini.generate_json({'contents': []})
         self.assertEqual(urlopen.call_count, 1)
+
+
+class AssistantSchemaTests(BaseCase):
+    def test_no_free_form_object_in_schemas(self):
+        from core.assistant import CLIENT_SCHEMA, RESPONSE_SCHEMA
+
+        def walk(node):
+            if node.get('type') == 'OBJECT':
+                self.assertTrue(node.get('properties'), node)
+                for child in node['properties'].values():
+                    walk(child)
+        walk(RESPONSE_SCHEMA)
+        walk(CLIENT_SCHEMA)
+
+    @override_settings(GEMINI_API_KEY='k')
+    def test_client_gets_minimal_schema_and_admin_nulls_are_dropped(self):
+        from core import assistant
+        with patch('core.gemini.generate_json', return_value={'reply': 'Bonjour'}) as gen:
+            self.assertEqual(assistant.answer(role='client', message='x', context={})['reply'], 'Bonjour')
+        self.assertEqual(gen.call_args.args[0]['generationConfig']['responseSchema'], assistant.CLIENT_SCHEMA)
+        out = {'reply': 'ok', 'action': {'type': 'match_payment', 'data': {'order_id': 3, 'transaction_id': None,
+                                                                          'reason': ''}}}
+        with patch('core.gemini.generate_json', return_value=out):
+            self.assertEqual(assistant.answer(role='admin', message='x', context={})['action']['data'], {'order_id': 3})
