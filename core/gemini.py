@@ -1,0 +1,116 @@
+"""Appels à l'API Gemini, partagés par l'assistant et la lecture des pièces.
+
+Le modèle se règle avec GEMINI_MODEL. S'il n'existe plus (Google retire régulièrement des
+modèles), on choisit automatiquement un modèle « flash » disponible pour la clé, et on le garde
+en cache. La clé passe dans l'en-tête x-goog-api-key, jamais dans l'URL ni dans les logs.
+"""
+import json
+import logging
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from django.conf import settings
+from django.core.cache import cache
+
+logger = logging.getLogger(__name__)
+API = 'https://generativelanguage.googleapis.com/v1beta'
+CACHE_KEY = 'gemini:model'
+
+
+class GeminiError(Exception):
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+def _request(url, api_key, payload=None, timeout=30):
+    data = json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None
+    request = urllib.request.Request(url, data=data, method='POST' if data else 'GET',
+                                     headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as error:
+        try:
+            detail = json.loads(error.read().decode('utf-8')).get('error', {}).get('message', '')
+        except Exception:  # noqa: BLE001 - on veut seulement un message lisible
+            detail = ''
+        logger.warning('Gemini HTTP %s : %s', error.code, detail[:300])
+        raise GeminiError(detail or f'HTTP {error.code}', status=error.code) from error
+    except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        logger.warning('Gemini injoignable : %s', error)
+        raise GeminiError(str(error)) from error
+
+
+def _version(name):
+    match = re.search(r'gemini-(\d+(?:\.\d+)?)', name)
+    return float(match.group(1)) if match else 0.0
+
+
+def pick_model(models):
+    """Le plus récent des modèles Gemini « flash » stables qui savent générer du contenu."""
+    candidates = []
+    for model in models:
+        name = model.get('name', '').removeprefix('models/')
+        if 'generateContent' not in model.get('supportedGenerationMethods', []):
+            continue
+        if not name.startswith('gemini-') or any(w in name for w in ('image', 'tts', 'audio', 'live', 'embedding')):
+            continue
+        score = (
+            'flash' in name and 'lite' not in name,  # rapide et bon marché, sans être trop limité
+            'preview' not in name and 'exp' not in name,  # stable
+            _version(name),
+            'latest' in name,
+        )
+        candidates.append((score, name))
+    return max(candidates)[1] if candidates else None
+
+
+def _available_model(api_key):
+    model = cache.get(CACHE_KEY)
+    if model:
+        return model
+    data = _request(f'{API}/models?pageSize=200', api_key, timeout=15)
+    model = pick_model(data.get('models', []))
+    if not model:
+        raise GeminiError('Aucun modèle Gemini disponible pour cette clé.')
+    logger.warning('Modèle Gemini choisi automatiquement : %s', model)
+    cache.set(CACHE_KEY, model, 60 * 60 * 12)
+    return model
+
+
+def _text(result):
+    for candidate in result.get('candidates', []):
+        for part in candidate.get('content', {}).get('parts', []):
+            if part.get('text') and not part.get('thought'):
+                return part['text']
+    raise GeminiError('Réponse vide du modèle.')
+
+
+def generate_json(payload, timeout=30):
+    """Envoie la requête generateContent et renvoie le JSON produit par le modèle."""
+    api_key = getattr(settings, 'GEMINI_API_KEY', '')
+    if not api_key:
+        raise GeminiError('not_configured')
+    model = cache.get(CACHE_KEY) or getattr(settings, 'GEMINI_MODEL', '') or 'gemini-2.5-flash'
+
+    def call(name):
+        url = f'{API}/models/{urllib.parse.quote(name, safe="")}:generateContent'
+        return _request(url, api_key, payload, timeout)
+
+    try:
+        result = call(model)
+    except GeminiError as error:
+        if error.status not in (400, 404):  # 404 : modèle retiré ; 400 : modèle inconnu
+            raise
+        cache.delete(CACHE_KEY)
+        fallback = _available_model(api_key)
+        if fallback == model:
+            raise
+        result = call(fallback)
+    try:
+        return json.loads(_text(result))
+    except json.JSONDecodeError as error:
+        raise GeminiError('Réponse illisible du modèle.') from error

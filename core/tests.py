@@ -1023,7 +1023,7 @@ class DocumentReadTests(APITestCase):
     def test_cni_fields_are_read_and_cleaned(self):
         reply = self.gemini_reply({'readable': True, 'number': ' 1 234  5678 90123 ', 'expires_on': '2031-05-20',
                                    'first_name': 'cheikh ahmadou bamba', 'last_name': 'ndaw', 'matricule': 'X'})
-        with patch('core.document_reader.urllib.request.urlopen', return_value=reply) as urlopen:
+        with patch('core.gemini.urllib.request.urlopen', return_value=reply) as urlopen:
             r = self.client.post('/api/auth/read-document/', {'kind': 'cni', 'file': self.image(),
                                                               'back_file': self.image('verso.png')})
         self.assertEqual(r.status_code, 200, r.data)
@@ -1037,7 +1037,7 @@ class DocumentReadTests(APITestCase):
     def test_carte_grise_returns_matricule_and_ignores_bad_date(self):
         reply = self.gemini_reply({'readable': True, 'number': 'CG-778', 'expires_on': '20/05/2031',
                                    'first_name': '', 'last_name': '', 'matricule': 'dk-1234-ab'})
-        with patch('core.document_reader.urllib.request.urlopen', return_value=reply):
+        with patch('core.gemini.urllib.request.urlopen', return_value=reply):
             r = self.client.post('/api/auth/read-document/', {'kind': 'carte_grise', 'file': self.image()})
         self.assertEqual(r.data, {'readable': True, 'number': 'CG-778', 'matricule': 'DK-1234-AB'})
 
@@ -1045,7 +1045,7 @@ class DocumentReadTests(APITestCase):
     def test_unreadable_document(self):
         reply = self.gemini_reply({'readable': False, 'number': '', 'expires_on': '', 'first_name': '',
                                    'last_name': '', 'matricule': ''})
-        with patch('core.document_reader.urllib.request.urlopen', return_value=reply):
+        with patch('core.gemini.urllib.request.urlopen', return_value=reply):
             r = self.client.post('/api/auth/read-document/', {'kind': 'permis', 'file': self.image()})
         self.assertEqual(r.data, {'readable': False})
 
@@ -1061,3 +1061,51 @@ class DocumentReadTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         r = self.client.post('/api/auth/read-document/', {'kind': 'photo', 'file': self.image()})
         self.assertEqual(r.status_code, 400)
+
+
+class GeminiModelFallbackTests(APITestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+
+    def test_pick_model_prefers_latest_stable_flash(self):
+        from core.gemini import pick_model
+        models = [
+            {'name': 'models/gemini-4-hydrogen', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-3-flash', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-3.5-flash', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-4-flash-preview', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-3.5-flash-lite', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/gemini-4-flash-image', 'supportedGenerationMethods': ['generateContent']},
+            {'name': 'models/text-embedding-9', 'supportedGenerationMethods': ['embedContent']},
+        ]
+        self.assertEqual(pick_model(models), 'gemini-3.5-flash')
+
+    @override_settings(GEMINI_API_KEY='k', GEMINI_MODEL='gemini-2.5-flash')
+    def test_retired_model_switches_to_available_one(self):
+        import io
+        import json
+        import urllib.error
+        from core import gemini
+        calls = []
+
+        def fake_urlopen(request, timeout=None):
+            calls.append(request.full_url)
+            if 'gemini-2.5-flash:generateContent' in request.full_url:
+                raise urllib.error.HTTPError(request.full_url, 404, 'Not Found', {},
+                                             io.BytesIO(b'{"error":{"message":"model not found"}}'))
+            if request.full_url.endswith('/models?pageSize=200'):
+                body = {'models': [{'name': 'models/gemini-4-flash', 'supportedGenerationMethods': ['generateContent']}]}
+            else:
+                body = {'candidates': [{'content': {'parts': [{'thought': True, 'text': 'je réfléchis'},
+                                                              {'text': '{"ok": true}'}]}}]}
+            response = io.BytesIO(json.dumps(body).encode())
+            response.__enter__ = lambda *a: response
+            response.__exit__ = lambda *a: False
+            return response
+        with patch('core.gemini.urllib.request.urlopen', fake_urlopen):
+            self.assertEqual(gemini.generate_json({'contents': []}), {'ok': True})
+            self.assertEqual(gemini.generate_json({'contents': []}), {'ok': True})
+        self.assertTrue(calls[-1].endswith('gemini-4-flash:generateContent'))
+        self.assertEqual(sum('pageSize' in url for url in calls), 1)  # modèle gardé en cache
+        self.assertFalse(any('key=' in url for url in calls))

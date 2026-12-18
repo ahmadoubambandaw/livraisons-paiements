@@ -6,13 +6,7 @@ corrige les champs, puis envoie sa demande comme d'habitude.
 """
 import base64
 import datetime
-import json
 import re
-import urllib.error
-import urllib.parse
-import urllib.request
-
-from django.conf import settings
 
 KINDS = {
     'cni': "carte nationale d'identité sénégalaise (CEDEAO)",
@@ -94,12 +88,7 @@ def clean_result(kind, output):
 
 
 def read_document(kind, front, back=None):
-    api_key = getattr(settings, 'GEMINI_API_KEY', '')
-    if not api_key:
-        raise DocumentReadError('La lecture automatique des pièces n’est pas configurée.')
-    model = getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash')
-    url = ('https://generativelanguage.googleapis.com/v1beta/models/'
-           + urllib.parse.quote(model, safe='') + ':generateContent')
+    from .gemini import GeminiError, generate_json
     parts = [{'text': INSTRUCTIONS.format(label=KINDS[kind], number_hint=NUMBER_HINTS[kind])},
              _image_part(front)]
     if back:
@@ -107,17 +96,14 @@ def read_document(kind, front, back=None):
         parts.append(_image_part(back))
     payload = {
         'contents': [{'role': 'user', 'parts': parts}],
+        # Marge large : les modèles récents « réfléchissent » avant de répondre.
         'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': RESPONSE_SCHEMA,
-                             'temperature': 0, 'maxOutputTokens': 400},
+                             'temperature': 0, 'maxOutputTokens': 4096},
     }
-    request = urllib.request.Request(
-        url, data=json.dumps(payload).encode('utf-8'), method='POST',
-        headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            result = json.loads(response.read().decode('utf-8'))
-        output = json.loads(result['candidates'][0]['content']['parts'][0]['text'])
-    except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError,
-            KeyError, IndexError, TypeError) as error:
+        output = generate_json(payload, timeout=40)
+    except GeminiError as error:
+        if str(error) == 'not_configured':
+            raise DocumentReadError('La lecture automatique des pièces n’est pas configurée.') from error
         raise DocumentReadError('La lecture automatique est momentanément indisponible.') from error
     return clean_result(kind, output)

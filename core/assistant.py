@@ -1,7 +1,4 @@
 import json
-import urllib.error
-import urllib.parse
-import urllib.request
 
 from django.conf import settings
 
@@ -75,12 +72,6 @@ def answer(*, role, message, context):
     if not api_key:
         raise AssistantError("L'assistant IA n'est pas configuré. Ajoutez GEMINI_API_KEY au backend.")
 
-    model = getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash')
-    url = (
-        'https://generativelanguage.googleapis.com/v1beta/models/'
-        + urllib.parse.quote(model, safe='')
-        + ':generateContent?key=' + urllib.parse.quote(api_key, safe='')
-    )
     payload = {
         'systemInstruction': {'parts': [{'text': SYSTEM_INSTRUCTIONS[role]}]},
         'contents': [{
@@ -94,30 +85,18 @@ def answer(*, role, message, context):
             'responseMimeType': 'application/json',
             'responseSchema': RESPONSE_SCHEMA,
             'temperature': 0.2,
-            'maxOutputTokens': 700,
+            'maxOutputTokens': 4096,
         },
     }
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
-        headers={'Content-Type': 'application/json'},
-        method='POST',
-    )
+    from .gemini import GeminiError, generate_json
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read().decode('utf-8'))
-    except urllib.error.HTTPError as error:
-        raise AssistantError("Le fournisseur IA a refusé la demande. Vérifiez la configuration Gemini.") from error
-    except (urllib.error.URLError, TimeoutError) as error:
+        output = generate_json(payload, timeout=30)
+    except GeminiError as error:
+        if error.status in (400, 401, 403):
+            raise AssistantError("Le fournisseur IA a refusé la demande. Vérifiez la configuration Gemini.") from error
         raise AssistantError("Le fournisseur IA est momentanément indisponible.") from error
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise AssistantError("Le fournisseur IA a retourné une réponse illisible.") from error
-
-    try:
-        text = result['candidates'][0]['content']['parts'][0]['text']
-        output = json.loads(text)
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
-        raise AssistantError("Le fournisseur IA a retourné une réponse invalide.") from error
+    if not isinstance(output, dict):
+        raise AssistantError("Le fournisseur IA a retourné une réponse invalide.")
 
     reply = output.get('reply')
     action = output.get('action')
