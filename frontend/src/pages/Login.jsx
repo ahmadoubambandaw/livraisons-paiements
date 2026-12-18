@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, CheckCircle2, Eye, EyeOff, Headset, LockKeyhole, MapPin, Menu, Package, Search, ShieldCheck, Sparkles, UserRound, X } from 'lucide-react';
 import { api, setToken, clearToken, DEMO } from '../api';
-import { ErrorNote, Field } from '../ui';
+import { ErrorNote, Field, useLoad } from '../ui';
+
+const fcfa = (n) => Number(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' F';
+
+const FAQ = [
+  ['Combien coûte une livraison à Dakar ?', 'Le prix dépend du quartier de livraison. Il s’affiche avant que vous validiez la commande, sans surprise.'],
+  ['Comment payer ma livraison ?', 'En ligne par Wave ou Orange Money, ou en espèces à la livraison : vous choisissez au moment de commander.'],
+  ['Comment suivre mon colis ?', 'Après la commande, vous recevez un lien de suivi : il montre chaque étape et la position du livreur en direct.'],
+  ['Qui récupère mon colis ?', 'Le livreur disponible le plus proche du point d’enlèvement reçoit la course, pour aller vite.'],
+  ['Puis-je annuler une commande ?', 'Oui, depuis la page de suivi, tant que le livreur n’a pas encore récupéré le colis.'],
+];
 
 export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrder }) {
   const [f, setF] = useState({ username: '', password: '' });
@@ -11,6 +21,8 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
   const [err, setErr] = useState('');
   const [professionalOpen, setProfessionalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [zones] = useLoad('/delivery-zones/');
+  const activeZones = (zones || []).filter((z) => z.is_active).sort((a, b) => a.fee - b.fee || a.name.localeCompare(b.name, 'fr'));
 
   const submit = async (e) => {
     e.preventDefault();
@@ -102,9 +114,9 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
         </button>
 
         <div className="client-home-heading">
-          <span className="client-eyebrow">NIO FAR · LIVRAISON</span>
-          <h1>Où allons-nous&nbsp;?</h1>
-          <p>Envoyez un colis en quelques étapes et suivez son trajet jusqu’à sa destination.</p>
+          <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
+          <h1>Livraison de colis à Dakar</h1>
+          <p>Envoyez un colis en quelques étapes, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
         </div>
 
         <div className="client-services" aria-label="Services">
@@ -133,6 +145,32 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
         </section>
 
         <div className="client-trust"><CheckCircle2 size={17} /><span>Suivez chaque étape et gardez votre numéro de commande pour retrouver votre colis.</span></div>
+
+        <section className="client-seo-block" aria-labelledby="how-title">
+          <h2 id="how-title">Comment ça marche</h2>
+          <ol className="client-steps">
+            <li><b>Vous commandez en ligne</b><span>Point d’enlèvement, adresse de livraison et quartier : le prix s’affiche tout de suite.</span></li>
+            <li><b>Un livreur proche prend la course</b><span>Le livreur disponible le plus proche récupère votre colis.</span></li>
+            <li><b>Vous suivez en direct</b><span>Chaque étape et la position du livreur, jusqu’à la remise du colis, avec un reçu.</span></li>
+          </ol>
+        </section>
+
+        {activeZones.length > 0 && (
+          <section className="client-seo-block" aria-labelledby="zones-title">
+            <h2 id="zones-title">Zones desservies et tarifs</h2>
+            <ul className="client-zone-list">
+              {activeZones.map((z) => <li key={z.id}><span>{z.name}</span><b>{fcfa(z.fee)}</b></li>)}
+            </ul>
+            <button type="button" className="client-text-link" onClick={onOrder}>Commander une livraison <ArrowRight size={16} /></button>
+          </section>
+        )}
+
+        <section className="client-seo-block" aria-labelledby="faq-title">
+          <h2 id="faq-title">Questions fréquentes</h2>
+          <div className="client-faq">
+            {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+          </div>
+        </section>
       </section>
 
       <nav className="client-bottom-nav" aria-label="Navigation client">

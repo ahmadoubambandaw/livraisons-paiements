@@ -5,6 +5,8 @@
 
 [build.environment]
   VITE_API_URL = "https://livraisons-api.onrender.com/api"
+  # Adresse publique du site, pour le référencement (à changer le jour où un nom de domaine est acheté).
+  VITE_SITE_URL = "https://mellifluous-kitsune-f6e2c2.netlify.app"
 
 [[redirects]]
   from = "/*"

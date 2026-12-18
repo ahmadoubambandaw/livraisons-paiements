@@ -1,24 +1,24 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck, Sparkles, MapPin, Banknote, BarChart3, Wallet, FileText } from 'lucide-react';
 import { api, token, clearToken, DEMO } from './api';
 import { ToastProvider, Avatar, BrandWatermark, userName, useLoad } from './ui';
 import Login from './pages/Login';
-import Register from './pages/Register';
-import Tracking from './pages/Tracking';
-import Dashboard from './pages/Dashboard';
-import Orders from './pages/Orders';
-import Transactions from './pages/Transactions';
-import Team from './pages/Team';
-import Accounts from './pages/Accounts';
-import Journal from './pages/Journal';
-import Driver from './pages/Driver';
-import Assistant from './pages/Assistant';
-import PublicOrder from './pages/PublicOrder';
-import PickupLocation from './pages/PickupLocation';
-import DeliveryZones from './pages/DeliveryZones';
-import Stats from './pages/Stats';
-import Earnings from './pages/Earnings';
-import Documents from './pages/Documents';
+const Register = lazy(() => import('./pages/Register'));
+const Tracking = lazy(() => import('./pages/Tracking'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Orders = lazy(() => import('./pages/Orders'));
+const Transactions = lazy(() => import('./pages/Transactions'));
+const Team = lazy(() => import('./pages/Team'));
+const Accounts = lazy(() => import('./pages/Accounts'));
+const Journal = lazy(() => import('./pages/Journal'));
+const Driver = lazy(() => import('./pages/Driver'));
+const Assistant = lazy(() => import('./pages/Assistant'));
+const PublicOrder = lazy(() => import('./pages/PublicOrder'));
+const PickupLocation = lazy(() => import('./pages/PickupLocation'));
+const DeliveryZones = lazy(() => import('./pages/DeliveryZones'));
+const Stats = lazy(() => import('./pages/Stats'));
+const Earnings = lazy(() => import('./pages/Earnings'));
+const Documents = lazy(() => import('./pages/Documents'));
 
 const NAV = [
   ['dash', 'Accueil', LayoutGrid], ['orders', 'Commandes', Package], ['stats', 'Statistiques', BarChart3], ['tx', 'Transactions', ArrowRightLeft],
@@ -26,6 +26,23 @@ const NAV = [
   ['pickup', 'Point de collecte', MapPin], ['zones', 'Zones et tarifs', Banknote], ['team', 'Livreurs', Users], ['acc', 'Comptes', QrCode], ['log', 'Journal', ScrollText],
   ['assistant', 'Assistant IA', Sparkles],
 ];
+
+/* Robots des moteurs de recherche et des aperçus de liens : pas d'écran d'accueil animé. */
+const IS_BOT = /bot|crawl|spider|slurp|facebookexternalhit|whatsapp|lighthouse|preview/i.test(navigator.userAgent);
+
+/* Titre et indexation des pages publiques : seule l'accueil client est à indexer. */
+const PUBLIC_TITLES = {
+  login: 'Nio Far Logistic — Livraison de colis à Dakar, suivie en direct',
+  order: 'Commander une livraison à Dakar · Nio Far Logistic',
+  tracking: 'Suivre un colis · Nio Far Logistic',
+  assistant: 'Aide et assistance · Nio Far Logistic',
+  register: 'Devenir livreur à Dakar · Nio Far Logistic',
+};
+function setRobots(content) {
+  let tag = document.querySelector('meta[name="robots"]');
+  if (!tag) { tag = document.createElement('meta'); tag.name = 'robots'; document.head.appendChild(tag); }
+  tag.content = content;
+}
 
 /* Navigation simple par hash (#orders?delivery=failed) : le bouton retour du navigateur fonctionne. */
 const readHash = () => {
@@ -69,7 +86,7 @@ function Admin({ me, out }) {
         <div className="me"><Avatar u={me} /><span>{userName(me)}<small>Administrateur</small></span>
           <button className="icon" onClick={out} aria-label="Se déconnecter" title="Se déconnecter"><LogOut size={18} /></button></div>
       </aside>
-      <main className="content"><P me={me} go={go} params={params} setParams={(p) => go(page, p)} key={page} /></main>
+      <main className="content"><Suspense fallback={<div className="page-loading" role="status" aria-label="Chargement" />}><P me={me} go={go} params={params} setParams={(p) => go(page, p)} key={page} /></Suspense></main>
     </div>
   );
 }
@@ -77,7 +94,7 @@ function Admin({ me, out }) {
 export default function App() {
   const [me, setMe] = useState(null);
   const [ready, setReady] = useState(false);
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(!IS_BOT);
   const [publicPage, setPublicPage] = useState(() => new URLSearchParams(location.search).has('suivi') ? 'tracking' : 'login');
   const boot = useCallback(() => {
     if (!token()) return setReady(true);
@@ -89,6 +106,11 @@ export default function App() {
     const timer = setTimeout(() => setShowSplash(false), delay);
     return () => clearTimeout(timer);
   }, []);
+  useEffect(() => {
+    if (me || DEMO) { setRobots('noindex'); return; }
+    document.title = PUBLIC_TITLES[publicPage] || PUBLIC_TITLES.login;
+    setRobots(publicPage === 'login' ? 'index, follow' : 'noindex');
+  }, [me, publicPage]);
   const out = () => { clearToken(); if (!DEMO) location.hash = ''; setMe(null); };
   if (showSplash) return (
     <div className="app-splash" role="status" aria-label="Nio Far Logistic démarre">
@@ -105,6 +127,7 @@ export default function App() {
   if (!ready) return null;
   return (
     <ToastProvider>
+      <Suspense fallback={<div className="page-loading" role="status" aria-label="Chargement" />}>
       {!me ? publicPage === 'tracking' ? <Tracking onBack={() => { const url = new URL(location.href); url.searchParams.delete('suivi'); history.replaceState({}, '', url); setPublicPage('login'); }} />
         : publicPage === 'assistant' ? <Assistant isPublic onBack={() => setPublicPage('login')} />
         : publicPage === 'order' ? <PublicOrder onBack={() => setPublicPage('login')} />
@@ -116,6 +139,7 @@ export default function App() {
               <button className="icon" onClick={out} aria-label="Se déconnecter"><LogOut size={20} /></button></header>
             <Driver me={me} />
           </>}
+      </Suspense>
     </ToastProvider>
   );
 }
