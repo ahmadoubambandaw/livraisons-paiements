@@ -1,10 +1,16 @@
 import json
+import logging
 
 from django.conf import settings
 
 
+logger = logging.getLogger(__name__)
+
+
 class AssistantError(Exception):
-    pass
+    def __init__(self, message, reason=''):
+        super().__init__(message)
+        self.reason = reason
 
 
 ACTION_TYPES = (
@@ -85,16 +91,24 @@ def answer(*, role, message, context):
             'responseMimeType': 'application/json',
             'responseSchema': RESPONSE_SCHEMA,
             'temperature': 0.2,
-            'maxOutputTokens': 4096,
+            'maxOutputTokens': 2048,
         },
     }
     from .gemini import GeminiError, generate_json
     try:
-        output = generate_json(payload, timeout=30)
+        output = generate_json(payload, timeout=40)
     except GeminiError as error:
+        logger.warning('Assistant IA en échec : %s (%s)', error.reason, str(error)[:200])
         if error.status in (400, 401, 403):
-            raise AssistantError("Le fournisseur IA a refusé la demande. Vérifiez la configuration Gemini.") from error
-        raise AssistantError("Le fournisseur IA est momentanément indisponible.") from error
+            raise AssistantError("Le fournisseur IA a refusé la demande. Vérifiez la configuration Gemini.",
+                                 reason=error.reason) from error
+        if error.status == 429:
+            raise AssistantError("L'assistant a atteint sa limite d'utilisation Gemini pour le moment. "
+                                 "Réessayez dans une minute.", reason=error.reason) from error
+        if error.status is None and 'timed out' in str(error).lower():
+            raise AssistantError("L'assistant a mis trop de temps à répondre. Réessayez.",
+                                 reason='TIMEOUT') from error
+        raise AssistantError("Le fournisseur IA est momentanément indisponible.", reason=error.reason) from error
     if not isinstance(output, dict):
         raise AssistantError("Le fournisseur IA a retourné une réponse invalide.")
 

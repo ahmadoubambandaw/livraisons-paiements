@@ -900,7 +900,8 @@ class AssistantChatView(APIView):
         try:
             result = assistant.answer(role=role, message=data['message'], context=context)
         except assistant.AssistantError as error:
-            return Response({'detail': str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return Response({'detail': str(error), 'reason': error.reason},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
         if role != 'admin':
             result['action'] = {'type': 'none', 'data': {}}

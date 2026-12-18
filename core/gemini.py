@@ -94,6 +94,25 @@ def _text(result):
     raise GeminiError(f'Réponse vide du modèle ({reason}).', reason=reason)
 
 
+def thinking_config(model):
+    """Réflexion au minimum : pour un chat ou une lecture de pièce, elle ne fait que ralentir."""
+    if re.search(r'gemini-(3|[4-9])', model):
+        return {'thinkingLevel': 'low'}
+    if 'gemini-2.5' in model:
+        # 2.5 Pro ne peut pas couper la réflexion : on la limite.
+        return {'thinkingBudget': 128 if 'pro' in model else 0}
+    return None
+
+
+def _with_thinking(payload, model):
+    config = thinking_config(model)
+    if not config:
+        return payload
+    generation = dict(payload.get('generationConfig') or {})
+    generation.setdefault('thinkingConfig', config)
+    return {**payload, 'generationConfig': generation}
+
+
 def generate_json(payload, timeout=30):
     """Envoie la requête generateContent et renvoie le JSON produit par le modèle."""
     api_key = getattr(settings, 'GEMINI_API_KEY', '')
@@ -103,7 +122,12 @@ def generate_json(payload, timeout=30):
 
     def call(name):
         url = f'{API}/models/{urllib.parse.quote(name, safe="")}:generateContent'
-        return _request(url, api_key, payload, timeout)
+        try:
+            return _request(url, api_key, _with_thinking(payload, name), timeout)
+        except GeminiError as error:
+            if error.status == 400 and 'think' in str(error).lower():  # réglage refusé par ce modèle
+                return _request(url, api_key, payload, timeout)
+            raise
 
     try:
         result = call(model)

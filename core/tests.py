@@ -1564,3 +1564,36 @@ class TourTests(BaseCase):
         self.assertEqual((a.delivery_status, other.delivery_status), ('picked_up', 'assigned'))
         t = self.client.get('/api/driver/tour/').data
         self.assertEqual([s['kind'] for s in t['stops']], ['dropoff', 'dropoff'])
+
+
+class GeminiThinkingTests(BaseCase):
+    def test_thinking_is_minimised_per_model_family(self):
+        from core.gemini import thinking_config
+        self.assertEqual(thinking_config('gemini-2.5-flash'), {'thinkingBudget': 0})
+        self.assertEqual(thinking_config('gemini-2.5-pro'), {'thinkingBudget': 128})
+        self.assertEqual(thinking_config('gemini-3-flash'), {'thinkingLevel': 'low'})
+        self.assertIsNone(thinking_config('gemini-2.0-flash'))
+
+    @override_settings(GEMINI_API_KEY='k', GEMINI_MODEL='gemini-2.5-flash')
+    def test_request_carries_thinking_config_and_retries_without_if_refused(self):
+        import json as _json
+        from urllib.error import HTTPError
+        from django.core.cache import cache
+        from core import gemini
+        cache.clear()
+        ok = BytesIO(_json.dumps({'candidates': [{'content': {'parts': [{'text': '{"a": 1}'}]}}]}).encode())
+        refused = HTTPError('u', 400, 'bad', {}, BytesIO(b'{"error": {"message": "Thinking budget is not supported"}}'))
+        with patch('core.gemini.urllib.request.urlopen', side_effect=[refused, ok]) as urlopen:
+            self.assertEqual(gemini.generate_json({'generationConfig': {'temperature': 0}}), {'a': 1})
+        first = _json.loads(urlopen.call_args_list[0].args[0].data)
+        second = _json.loads(urlopen.call_args_list[1].args[0].data)
+        self.assertEqual(first['generationConfig']['thinkingConfig'], {'thinkingBudget': 0})
+        self.assertNotIn('thinkingConfig', second['generationConfig'])
+
+    @override_settings(GEMINI_API_KEY='k')
+    def test_timeout_message_is_explicit(self):
+        from core.gemini import GeminiError
+        with patch('core.gemini.generate_json', side_effect=GeminiError('timed out')):
+            r = self.client.post('/api/assistant/chat/', {'message': 'Bonjour', 'consent': True}, format='json')
+        self.assertEqual((r.status_code, r.data['reason']), (503, 'TIMEOUT'))
+        self.assertIn('trop de temps', r.data['detail'])

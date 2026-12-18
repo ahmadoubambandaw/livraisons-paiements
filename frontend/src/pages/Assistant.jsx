@@ -11,7 +11,8 @@ const ACTION_LABELS = {
 
 export default function Assistant({ isPublic = false, onBack }) {
   const [message, setMessage] = useState('');
-  const [consent, setConsent] = useState(false);
+  const [consent, setConsentState] = useState(() => { try { return localStorage.getItem('assistant-consent') === '1'; } catch { return false; } });
+  const setConsent = (value) => { setConsentState(value); try { localStorage.setItem('assistant-consent', value ? '1' : '0'); } catch { /* rien */ } };
   const [credentials, setCredentials] = useState({ order_id: '', phone: '' });
   const [messages, setMessages] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -20,7 +21,8 @@ export default function Assistant({ isPublic = false, onBack }) {
   const submit = async (event) => {
     event.preventDefault();
     const text = message.trim();
-    if (!text || !consent) return;
+    if (!text) return;
+    if (!consent) { setError('Cochez d’abord la case d’accord ci-dessous pour envoyer votre message à l’assistant.'); return; }
     setBusy(true);
     setError('');
     setMessages((items) => [...items, { role: 'user', text }]);
@@ -120,15 +122,16 @@ export default function Assistant({ isPublic = false, onBack }) {
                 {item.confirmed && <small className="assistant-confirmed"><CheckCircle2 size={14} />{item.confirmed}</small>}
               </article>
             ))}
+            {busy && <article className="assistant-message assistant typing"><p>L’assistant écrit<span className="dots"><i>.</i><i>.</i><i>.</i></span></p></article>}
           </div>
           {error && <p className="assistant-error" role="alert">{error}</p>}
           <form className="assistant-form" onSubmit={submit}>
-            <label className="assistant-consent"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <label className={'assistant-consent' + (!consent && error ? ' missing' : '')}><input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); if (e.target.checked) setError(''); }} />
               <span>J’accepte l’envoi de mon message à Google Gemini pour générer la réponse. N’incluez pas de coordonnées personnelles dans le texte.</span>
             </label>
             <div className="assistant-compose">
               <textarea rows="3" maxLength="1200" required value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Écrivez votre question…" aria-label="Votre message" />
-              <button className="btn primary" disabled={busy || !consent || !message.trim()} aria-label="Envoyer le message">{busy ? 'Envoi…' : <><Send size={17} />Envoyer</>}</button>
+              <button className="btn primary" disabled={busy || !message.trim()} aria-label="Envoyer le message">{busy ? 'Envoi…' : <><Send size={17} />Envoyer</>}</button>
             </div>
           </form>
         </section>
