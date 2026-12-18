@@ -5,6 +5,7 @@ import { Badge, ErrorNote, Field, LABELS, Rail, dateTime, money } from '../ui';
 import TrackingMap from '../TrackingMap';
 import { distanceKm } from '../zones';
 import { rememberTracking, rememberedTracking } from '../trackingSession';
+import { StarsInput } from '../Stars';
 
 const FINAL = ['delivered', 'failed', 'cancelled'];
 const whatsapp = (phone) => {
@@ -86,6 +87,45 @@ function PayCard({ order, credentials }) {
         <ErrorNote>{error}</ErrorNote>
       </div>
     </div>
+  );
+}
+
+/* Note du livreur, une fois le colis livré. */
+function RatingCard({ order, credentials, onSaved }) {
+  const [stars, setStars] = useState(order.rating?.stars || 0);
+  const [comment, setComment] = useState(order.rating?.comment || '');
+  const [editing, setEditing] = useState(!order.rating);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [thanks, setThanks] = useState('');
+  if (!order.can_rate) return null;
+  const save = async (e) => {
+    e.preventDefault();
+    if (!stars) { setError('Choisissez une note de 1 à 5 étoiles.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await api('/tracking/rate/', { method: 'POST', body: { order_id: Number(credentials.order_id), phone: credentials.phone, stars, comment } });
+      setThanks(r.detail); setEditing(false); onSaved();
+    } catch (x) { setError(x.message); } finally { setBusy(false); }
+  };
+  if (!editing) {
+    return (
+      <div className="rating-card done">
+        <b>{thanks || 'Merci pour votre note !'}</b>
+        <span className="rating-stars-static" aria-label={`${stars} sur 5`}>{'★'.repeat(stars)}<span>{'★'.repeat(5 - stars)}</span></span>
+        {comment && <span className="muted">« {comment} »</span>}
+        <button type="button" className="btn link" onClick={() => setEditing(true)}>Modifier ma note</button>
+      </div>
+    );
+  }
+  return (
+    <form className="rating-card" onSubmit={save}>
+      <b>Comment s’est passée votre livraison{order.rated_driver_name ? ` avec ${order.rated_driver_name}` : ''} ?</b>
+      <StarsInput value={stars} onChange={setStars} />
+      <Field label="Un mot pour l’équipe (facultatif)"><textarea maxLength={500} rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Ponctualité, amabilité, état du colis…" /></Field>
+      <ErrorNote>{error}</ErrorNote>
+      <button className="btn primary" disabled={busy}>{busy ? 'Envoi…' : 'Envoyer ma note'}</button>
+    </form>
   );
 }
 
@@ -237,6 +277,7 @@ export default function Tracking({ onBack }) {
             <Rail status={order.delivery_status} />
             {order.delivery_status === 'created' && <div className="driver-card searching"><span className="driver-card-photo placeholder"><Search size={24} /></span><div><b>Recherche d’un livreur…</b><span className="muted">Cette page se met à jour toute seule : la fiche du livreur s’affichera ici dès qu’il acceptera.</span></div></div>}
             {(order.driver_name || order.driver_phone) && <DriverCard order={order} />}
+            <RatingCard key={order.id} order={order} credentials={credentials} onSaved={() => null} />
             <PayCard order={order} credentials={credentials} />
             <div className="tracking-payment"><span>Paiement</span><Badge s={order.payment_status}>{LABELS[order.payment_status] || order.payment_status}</Badge></div>
             {order.events?.length > 0 && <ol className="tracking-events">{order.events.map((event, index) => <li key={`${event.status}-${event.created_at}-${index}`}><span className="tracking-event-dot" /><div><b>{LABELS[event.status] || event.status}</b><time>{dateTime(event.created_at)}</time>{event.note && <small>{event.note}</small>}{event.proof && <a className="tracking-proof" href={event.proof} target="_blank" rel="noreferrer"><img src={event.proof} alt="Photo de remise du colis" /><span>Photo de remise</span></a>}</div></li>)}</ol>}

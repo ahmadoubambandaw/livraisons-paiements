@@ -16,7 +16,7 @@ from rest_framework.authtoken.views import ObtainAuthToken
 
 from . import assistant, dispatch, earnings, paytech, push, services
 from .dispatch import process_dispatch
-from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryOffer, DriverPayout, PaySettings,
+from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification, DeliveryOffer, DriverPayout, DriverRating, PaySettings,
                      DeliveryZone, DriverDocument, MerchantAccount, Order, PickupLocation,
                      Transaction, User)
 from .notifications import (NotificationDeliveryError, notify_overdue_pickup,
@@ -35,7 +35,7 @@ from .serializers import (AuditLogSerializer, CustomerSerializer, DeliveryStatus
                           CustomerFeedbackSerializer, PublicTrackingLiveSerializer,
                           CustomerNotificationRetrySerializer, CustomerNotificationSerializer,
                           OnlinePaymentStartSerializer, PublicPaymentSerializer,
-                          PaySettingsSerializer, PayoutSerializer)
+                          PaySettingsSerializer, PayoutSerializer, PublicRatingSerializer)
 
 T, O = Transaction.Status, Order.PaymentStatus
 
@@ -49,6 +49,11 @@ def _verified_public_order(values):
     if not order or not phone or phone != actual_phone:
         return None
     return order
+
+
+def _rating_of(order):
+    rating = DriverRating.objects.filter(order=order).first()
+    return {'stars': rating.stars, 'comment': rating.comment} if rating else None
 
 
 def _public_tracking_data(order):
@@ -95,6 +100,9 @@ def _public_tracking_data(order):
         'driver_zone': driver.zone if driver else '',
         'pickup_assigned_at': assigned_at,
         'feedbacks': CustomerFeedbackSerializer(order.feedbacks.all(), many=True).data,
+        'can_rate': order.delivery_status == Order.DeliveryStatus.DELIVERED and order.driver_id is not None,
+        'rated_driver_name': (order.driver.first_name or order.driver.username) if order.driver_id else '',
+        'rating': _rating_of(order),
         'events': [
             {
                 'status': event.status,
@@ -269,6 +277,37 @@ class PublicOrderCancelView(APIView):
             return Response({'detail': str(error)}, status=status.HTTP_409_CONFLICT)
         process_dispatch()
         return Response({'detail': 'Commande annulée.'})
+
+
+class PublicRatingView(APIView):
+    """Le client note le livreur (1 à 5 étoiles) une fois le colis livré. Il peut corriger sa note."""
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'public_tracking'
+
+    def post(self, request):
+        s = PublicRatingSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        order = _verified_public_order(s.validated_data)
+        if not order:
+            return Response({'detail': 'Commande introuvable. Vérifiez le numéro et le téléphone.'},
+                            status=status.HTTP_404_NOT_FOUND)
+        if order.delivery_status != Order.DeliveryStatus.DELIVERED or not order.driver_id:
+            return Response({'detail': 'Vous pourrez noter le livreur une fois le colis livré.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        rating, created = DriverRating.objects.update_or_create(
+            order=order, defaults={'driver_id': order.driver_id, 'stars': s.validated_data['stars'],
+                                   'comment': s.validated_data['comment'].strip()})
+        services.audit(None, 'driver.rated', order, driver=order.driver_id, stars=rating.stars,
+                       comment=rating.comment)
+        if rating.stars <= 2:
+            admins = User.objects.filter(role=User.Role.ADMIN, is_active=True)
+            push.notify_users(admins, title=f'⚠️ Note {rating.stars}/5 — commande #{order.pk}',
+                              body=rating.comment or 'Un client est mécontent de sa livraison.',
+                              url=f'/#orders?open={order.pk}', tag=f'rating-{order.pk}')
+        return Response({'detail': 'Merci pour votre note !' if created else 'Votre note a été mise à jour.',
+                         'rating': {'stars': rating.stars, 'comment': rating.comment}},
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 class PublicOrderFeedbackView(APIView):
@@ -899,7 +938,7 @@ class MerchantAccountViewSet(viewsets.ModelViewSet):
 
 
 class OrderViewSet(viewsets.ModelViewSet):
-    queryset = Order.objects.select_related('customer').prefetch_related('events').order_by('-created_at')
+    queryset = Order.objects.select_related('customer', 'rating').prefetch_related('events').order_by('-created_at')
 
     def get_permissions(self):
         if self.action == 'refuse':

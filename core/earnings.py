@@ -78,8 +78,15 @@ def driver_summary(driver):
     def total(qs):
         return qs.aggregate(t=Sum('amount'))['t'] or 0
 
+    from django.db.models import Avg
+
     rule = PaySettings.current()
+    rated = driver.ratings.all()
+    avg = rated.aggregate(a=Avg('stars'))['a']
     return {
+        'rating': {'average': round(avg, 1) if avg is not None else None, 'count': rated.count(),
+                   'recent': [{'stars': r.stars, 'comment': r.comment, 'order': r.order_id, 'created_at': r.created_at}
+                              for r in rated[:5]]},
         'rule': {'mode': rule.mode, 'value': rule.value},
         'balance': total(mine.filter(payout__isnull=True)),
         'today': total(mine.filter(created_at__date=today)),

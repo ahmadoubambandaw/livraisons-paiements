@@ -189,6 +189,10 @@ function OrderDetail({ order, onClose, drivers, byId, txs, accounts, allOrders, 
           </form>}
           {!order.driver && order.delivery_status === 'created' && order.pickup_latitude != null && order.pickup_longitude != null
             && <p className="notice">Recherche automatique d’un livreur disponible à proximité.</p>}
+          {order.rating && <section className="order-feedbacks">
+            <h3>Note du client</h3>
+            <article><b className="rating-stars-static">{'★'.repeat(order.rating.stars)}<span>{'★'.repeat(5 - order.rating.stars)}</span> {order.rating.stars}/5</b>{order.rating.comment && <p>{order.rating.comment}</p>}<small>{dateTime(order.rating.created_at)}</small></article>
+          </section>}
           {order.feedbacks?.length > 0 && <section className="order-feedbacks">
             <h3>Retours du client</h3>
             {order.feedbacks.map((feedback) => <article key={feedback.id}>

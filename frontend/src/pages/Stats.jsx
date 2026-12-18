@@ -64,8 +64,8 @@ function exportCsv(d) {
     ['Zone', 'Commandes', 'Livrées', 'Échecs', 'Encaissé (F)'],
     ...d.zones.map((z) => [z.name, z.orders, z.delivered, z.failed, z.revenue]),
     [],
-    ['Livreur', 'Livrées', 'Échecs', 'Encaissé (F)', 'Gains livreur (F)', 'Temps moyen (min)'],
-    ...d.drivers.map((r) => [r.name, r.delivered, r.failed, r.revenue, r.earnings, r.avg_delivery_minutes ?? '']),
+    ['Livreur', 'Livrées', 'Échecs', 'Encaissé (F)', 'Gains livreur (F)', 'Temps moyen (min)', 'Note moyenne', 'Nombre d’avis'],
+    ...d.drivers.map((r) => [r.name, r.delivered, r.failed, r.revenue, r.earnings, r.avg_delivery_minutes ?? '', r.rating_average == null ? '' : String(r.rating_average).replace('.', ','), r.rating_count]),
   ];
   const csv = '\ufeff' + lines.map((l) => l.map(cell).join(';')).join('\r\n');
   const a = document.createElement('a');
@@ -88,6 +88,7 @@ export default function Stats() {
     ['Temps moyen de livraison', minutes(t.avg_delivery_minutes), 'De la commande à la remise'],
     ['Commandes', t.orders, `${t.in_progress} en cours`],
     ['Livré non payé', money(t.unpaid_delivered), 'À encaisser'],
+    ['Note moyenne des livreurs', t.rating_average == null ? '—' : `${String(t.rating_average).replace('.', ',')} / 5`, `${t.rating_count} avis client(s)`],
   ] : [];
   return (
     <div className="page">
@@ -116,8 +117,8 @@ export default function Stats() {
           <section className="panel">
             <h2>Par livreur</h2>
             {d.drivers.length === 0 ? <p className="muted">Aucune course attribuée.</p> : <div className="table-wrap"><table className="table">
-              <thead><tr><th>Livreur</th><th>Livrées</th><th>Échecs</th><th>Temps moyen</th><th>Gains</th></tr></thead>
-              <tbody>{d.drivers.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.delivered}</td><td>{r.failed}</td><td>{minutes(r.avg_delivery_minutes)}</td><td className="amount">{money(r.earnings)}</td></tr>)}</tbody>
+              <thead><tr><th>Livreur</th><th>Livrées</th><th>Échecs</th><th>Temps moyen</th><th>Note</th><th>Gains</th></tr></thead>
+              <tbody>{d.drivers.map((r) => <tr key={r.id}><td>{r.name}</td><td>{r.delivered}</td><td>{r.failed}</td><td>{minutes(r.avg_delivery_minutes)}</td><td>{r.rating_average == null ? '—' : `★ ${String(r.rating_average).replace('.', ',')} (${r.rating_count})`}</td><td className="amount">{money(r.earnings)}</td></tr>)}</tbody>
             </table></div>}
           </section>
         </div>

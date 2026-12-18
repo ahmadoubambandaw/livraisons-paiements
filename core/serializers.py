@@ -45,7 +45,23 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'username', 'first_name', 'last_name', 'phone', 'matricule', 'zone', 'role', 'is_active',
-                  'is_available', 'password', 'documents', 'missing_documents']
+                  'is_available', 'password', 'documents', 'missing_documents', 'rating_average', 'rating_count']
+
+    rating_average = serializers.SerializerMethodField()
+    rating_count = serializers.SerializerMethodField()
+
+    def _ratings(self, u):
+        from django.db.models import Avg, Count
+        if not hasattr(u, '_rating_stats'):
+            u._rating_stats = u.ratings.aggregate(avg=Avg('stars'), n=Count('id'))
+        return u._rating_stats
+
+    def get_rating_average(self, u):
+        avg = self._ratings(u)['avg']
+        return round(avg, 1) if avg is not None else None
+
+    def get_rating_count(self, u):
+        return self._ratings(u)['n']
 
     def get_missing_documents(self, u):
         if u.role != User.Role.DRIVER:
@@ -432,6 +448,11 @@ class OrderSerializer(serializers.ModelSerializer):
     delivery_zone_name = serializers.CharField(source='delivery_zone.name', read_only=True, default='')
     amount = serializers.IntegerField(read_only=True)
     delivery_fee = serializers.IntegerField(read_only=True)
+    rating = serializers.SerializerMethodField()
+
+    def get_rating(self, order):
+        r = getattr(order, 'rating', None)
+        return {'stars': r.stars, 'comment': r.comment, 'created_at': r.created_at} if r else None
 
     class Meta:
         model = Order
@@ -528,6 +549,11 @@ class OrderReleaseSerializer(serializers.Serializer):
 
 class CustomerNotificationRetrySerializer(serializers.Serializer):
     notification_id = serializers.IntegerField(min_value=1)
+
+
+class PublicRatingSerializer(PublicTrackingSerializer):
+    stars = serializers.IntegerField(min_value=1, max_value=5)
+    comment = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
 
 
 class PaySettingsSerializer(serializers.Serializer):

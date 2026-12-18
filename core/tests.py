@@ -1391,3 +1391,49 @@ class PushAlertTests(BaseCase):
         webpush.side_effect = WebPushException('gone', response=Gone())
         push._send([PushSubscription.objects.get(user=self.d2).pk], {'title': 't'})
         self.assertFalse(PushSubscription.objects.filter(user=self.d2).exists())
+
+
+class DriverRatingTests(BaseCase):
+    def _delivered(self):
+        order = self.order(2000, driver=self.d1)
+        order.delivery_status = Order.DeliveryStatus.DELIVERED
+        order.save()
+        return order
+
+    def _rate(self, order, stars, comment='', phone=None):
+        return self.client.post('/api/tracking/rate/', {'order_id': order.id, 'phone': phone or self.cust.phone,
+                                                        'stars': stars, 'comment': comment}, format='json')
+
+    def test_customer_rates_once_and_can_correct(self):
+        order = self._delivered()
+        self.assertEqual(self._rate(order, 4, 'Rapide').status_code, 201)
+        self.assertEqual(self._rate(order, 5).status_code, 200)
+        self.assertEqual(self.d1.ratings.get().stars, 5)
+        t = self.client.post('/api/tracking/', {'order_id': order.id, 'phone': self.cust.phone}, format='json').data
+        self.assertEqual((t['can_rate'], t['rating']['stars']), (True, 5))
+        self.client.force_authenticate(self.admin)
+        users = {u['id']: u for u in self.client.get('/api/users/').data}
+        self.assertEqual((users[self.d1.pk]['rating_average'], users[self.d1.pk]['rating_count']), (5.0, 1))
+        stats = self.client.get('/api/stats/').data
+        self.assertEqual(stats['totals']['rating_average'], 5.0)
+        self.assertEqual(stats['drivers'][0]['rating_average'], 5.0)
+
+    def test_rules(self):
+        order = self.order(2000, driver=self.d1)
+        self.assertEqual(self._rate(order, 5).status_code, 400)  # pas encore livrée
+        order = self._delivered()
+        self.assertEqual(self._rate(order, 5, phone='779999999').status_code, 404)
+        self.assertEqual(self._rate(order, 6).status_code, 400)
+        self.assertEqual(self._rate(order, 0).status_code, 400)
+
+    def test_low_rating_is_logged_and_alerts_admin(self):
+        from core import push
+        push.subscribe(self.admin, {'endpoint': 'https://fcm.googleapis.com/fcm/send/a', 'keys': {'p256dh': 'k', 'auth': 'a'}})
+        order = self._delivered()
+        with patch('pywebpush.webpush') as webpush, self.captureOnCommitCallbacks(execute=True):
+            self._rate(order, 1, 'Livreur impoli')
+        self.assertEqual(webpush.call_count, 1)
+        self.assertTrue(AuditLog.objects.filter(action='driver.rated', object_id=str(order.pk)).exists())
+        self.client.force_authenticate(self.d1)
+        mine = self.client.get('/api/driver/earnings/').data['rating']
+        self.assertEqual((mine['average'], mine['count'], mine['recent'][0]['comment']), (1.0, 1, 'Livreur impoli'))

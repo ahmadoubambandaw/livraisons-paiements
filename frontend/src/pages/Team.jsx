@@ -1,3 +1,4 @@
+import { StarsView } from '../Stars';
 import { useEffect, useState } from 'react';
 import { Plus, Phone, Camera, FileCheck2, Bike, MapPin } from 'lucide-react';
 import { api } from '../api';
@@ -195,7 +196,7 @@ export default function Team() {
               <div className="people-main"><b>{userName(u)}</b>
                 <small className="driver-zone"><MapPin size={12} />{u.zone || 'Zone non renseignée'}</small>
                 <small>{u.phone ? <a href={'tel:' + u.phone}><Phone size={12} /> {u.phone}</a> : 'Pas de téléphone'}{u.matricule && <> · <span className="plate-chip"><Bike size={12} />{u.matricule}</span></>}</small></div>
-              <div className="people-stats"><span><b>{s.live}</b> en cours</span><span><b>{s.done}</b> livrées</span></div>
+              <div className="people-stats"><span><b>{s.live}</b> en cours</span><span><b>{s.done}</b> livrées</span>{u.role === 'driver' && <span><StarsView value={u.rating_average} count={u.rating_count || null} /></span>}</div>
               <Badge s={{ ok: 'confirmed', check: 'to_check', bad: 'failed' }[tone]}>{label}</Badge>
               {!u.is_active && <Badge s="failed">Désactivé</Badge>}
               <div className="people-actions">

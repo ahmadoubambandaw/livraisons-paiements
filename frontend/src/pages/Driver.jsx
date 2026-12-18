@@ -76,6 +76,10 @@ function MyEarnings({ data }) {
         <div><b>{money(data.week)}</b><span>Cette semaine</span></div>
         <div><b>{money(data.month)}</b><span>Ce mois · {data.deliveries_month} course(s)</span></div>
       </div>
+      {data.rating?.count > 0 && <div className="my-rating">
+        <span>Votre note client : <b>★ {String(data.rating.average).replace('.', ',')} / 5</b> ({data.rating.count} avis)</span>
+        {data.rating.recent.filter((r) => r.comment).slice(0, 3).map((r) => <small key={r.order}>{'★'.repeat(r.stars)} « {r.comment} »</small>)}
+      </div>}
       {data.payouts.length > 0 && <p className="my-earnings-last">Dernier versement reçu : <b>{money(data.payouts[0].amount)}</b> le {new Date(data.payouts[0].paid_at).toLocaleDateString('fr-FR')}</p>}
     </section>
   );

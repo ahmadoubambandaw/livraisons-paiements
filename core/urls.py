@@ -21,6 +21,7 @@ urlpatterns = [
     path('tracking/live/', views.PublicTrackingLiveView.as_view()),
     path('tracking/cancel/', views.PublicOrderCancelView.as_view()),
     path('tracking/feedback/', views.PublicOrderFeedbackView.as_view()),
+    path('tracking/rate/', views.PublicRatingView.as_view()),
     path('public/orders/', views.PublicOrderView.as_view()),
     path('public/orders/pay/', views.PublicPaymentView.as_view()),
     path('public/payment-options/', views.PaymentOptionsView.as_view()),

@@ -407,3 +407,17 @@ class PushSubscription(models.Model):
     user_agent = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     last_sent_at = models.DateTimeField(null=True, blank=True)
+
+
+class DriverRating(models.Model):
+    """Note donnée par le client au livreur, une par commande livrée (modifiable)."""
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='rating')
+    driver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='ratings')
+    stars = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    comment = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [models.CheckConstraint(condition=Q(stars__gte=1) & Q(stars__lte=5), name='rating_stars_1_5')]
