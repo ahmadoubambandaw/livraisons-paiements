@@ -48,13 +48,13 @@ function Admin({ me, out }) {
   useEffect(() => { reloadTx(); }, [page, params.open, reloadTx]);
   const badge = { tx: (txs || []).filter((t) => ['to_check', 'unidentified'].includes(t.status)).length };
   const P = { dash: Dashboard, orders: Orders, tx: Transactions, pickup: PickupLocation, zones: DeliveryZones, team: Team, acc: Accounts, log: Journal, assistant: Assistant }[page] || Dashboard;
-  useEffect(() => { document.title = (NAV.find(([k]) => k === page)?.[1] || 'Accueil') + ' · Noo Faar Logistique'; window.scrollTo(0, 0); }, [page]);
-  useEffect(() => { if (DEMO) document.title = 'Noo Faar Logistique · démo'; }, [page]);
+  useEffect(() => { document.title = (NAV.find(([k]) => k === page)?.[1] || 'Accueil') + ' · Nio Faar Logistic'; window.scrollTo(0, 0); }, [page]);
+  useEffect(() => { if (DEMO) document.title = 'Nio Faar Logistic · démo'; }, [page]);
   return (
     <div className="shell">
       <BrandWatermark className="brand-watermark-admin" />
       <aside className="sidebar">
-        <span className="brand"><Truck size={20} /> Noo Faar Logistique</span>
+        <span className="brand"><Truck size={20} /> Nio Faar Logistic</span>
         <nav aria-label="Navigation principale">
           {NAV.map(([k, label, Icon]) => (
             <a key={k} href={'#' + k} onClick={(e) => { e.preventDefault(); go(k); }} className={page === k ? 'on' : ''} aria-current={page === k ? 'page' : undefined}>
@@ -87,11 +87,11 @@ export default function App() {
   }, []);
   const out = () => { clearToken(); if (!DEMO) location.hash = ''; setMe(null); };
   if (showSplash) return (
-    <div className="app-splash" role="status" aria-label="Noo Faar Logistique démarre">
+    <div className="app-splash" role="status" aria-label="Nio Faar Logistic démarre">
       <div className="splash-glow" aria-hidden="true" />
       <div className="splash-content">
         <div className="splash-logo">
-          <img src="/noo-faar-logo.jpeg" alt="Noo Faar Logistics" />
+          <img src="/noo-faar-logo.jpeg" alt="Nio Faar Logistic" />
         </div>
         <p>Ancrée au Sénégal. En mouvement avec vous.</p>
         <span className="splash-progress" aria-hidden="true"><i /></span>
@@ -108,7 +108,7 @@ export default function App() {
           : <Login onDone={() => { setPublicPage('login'); setReady(false); boot(); }} onTrack={() => setPublicPage('tracking')} onRegister={() => setPublicPage('register')} onAssistant={() => setPublicPage('assistant')} onOrder={() => setPublicPage('order')} />
         : me.role === 'admin' ? <Admin me={me} out={out} />
           : <>
-            <header className="topbar"><span className="brand"><Truck size={20} /> Noo Faar Logistique</span>
+            <header className="topbar"><span className="brand"><Truck size={20} /> Nio Faar Logistic</span>
               <button className="icon" onClick={out} aria-label="Se déconnecter"><LogOut size={20} /></button></header>
             <Driver me={me} />
           </>}

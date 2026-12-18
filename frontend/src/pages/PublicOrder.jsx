@@ -111,7 +111,7 @@ export default function PublicOrder({ onBack }) {
   return (
     <main className="public-order-page">
       <header className="assistant-header">
-        <div className="assistant-brand"><span><PackageCheck size={20} /></span><div><b>Noo Faar Logistique</b><small>Nouvelle livraison</small></div></div>
+        <div className="assistant-brand"><span><PackageCheck size={20} /></span><div><b>Nio Faar Logistic</b><small>Nouvelle livraison</small></div></div>
         <button className="assistant-back" onClick={onBack}><ArrowLeft size={16} />Retour</button>
       </header>
       <section className="public-order-layout">

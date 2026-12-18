@@ -33,7 +33,7 @@ export function BrandWatermark({ className }) {
   return (
     <div className={'brand-watermark ' + className} aria-hidden="true">
       <div className="brand-watermark-track">
-        {[0, 1, 2, 3].map((item) => <span key={item}>Noo Faar Logistique</span>)}
+        {[0, 1, 2, 3].map((item) => <span key={item}>Nio Faar Logistic</span>)}
       </div>
     </div>
   );

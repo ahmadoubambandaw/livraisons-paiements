@@ -119,7 +119,7 @@ export default function Tracking({ onBack }) {
   useEffect(() => {
     if (!order) return;
     if (previousStatus.current === 'created' && order.delivery_status === 'assigned') {
-      document.title = '🛵 Livreur en route — Noo Faar';
+      document.title = '🛵 Livreur en route — Nio Faar';
       if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     }
     previousStatus.current = order.delivery_status;
@@ -181,7 +181,7 @@ export default function Tracking({ onBack }) {
   return (
     <main className="tracking-page">
       <header className="tracking-header">
-        <a className="brand tracking-brand" href="#" onClick={(e) => { e.preventDefault(); onBack(); }}><span className="brand-mark"><Truck size={22} /></span><span>Noo Faar <b>Logistique</b></span></a>
+        <a className="brand tracking-brand" href="#" onClick={(e) => { e.preventDefault(); onBack(); }}><span className="brand-mark"><Truck size={22} /></span><span>Nio Faar <b>Logistic</b></span></a>
         <button className="tracking-back" onClick={onBack}><ArrowLeft size={16} />Accueil</button>
       </header>
       <section className="tracking-layout">
@@ -232,7 +232,7 @@ export default function Tracking({ onBack }) {
           </section>}
         </div>
       </section>
-      <footer className="tracking-footer">Noo Faar Logistique <span>·</span> Sénégal</footer>
+      <footer className="tracking-footer">Nio Faar Logistic <span>·</span> Sénégal</footer>
     </main>
   );
 }
