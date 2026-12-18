@@ -1,8 +1,51 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation } from 'lucide-react';
 import { api } from '../api';
 import { Badge, ErrorNote, Field, LABELS, Rail, dateTime } from '../ui';
 import TrackingMap from '../TrackingMap';
+import { distanceKm } from '../zones';
+import { rememberTracking, rememberedTracking } from '../trackingSession';
+
+const FINAL = ['delivered', 'failed', 'cancelled'];
+const whatsapp = (phone) => {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return 'https://wa.me/' + (digits.length === 9 ? '221' + digits : digits);
+};
+
+/* Distance et temps estimé entre le livreur et sa prochaine étape (enlèvement, puis destination). */
+function driverEta(order) {
+  if (order.driver_latitude == null || order.driver_longitude == null) return null;
+  const toPickup = order.delivery_status === 'assigned';
+  const lat = toPickup ? order.pickup_latitude : order.dropoff_latitude;
+  const lng = toPickup ? order.pickup_longitude : order.dropoff_longitude;
+  if (lat == null || lng == null) return null;
+  const km = distanceKm(order.driver_latitude, order.driver_longitude, lat, lng) * 1.3; // détours des rues
+  return { km, minutes: Math.max(2, Math.round((km / 18) * 60)), target: toPickup ? 'du point d’enlèvement' : 'de chez vous' };
+}
+
+function DriverCard({ order }) {
+  const eta = driverEta(order);
+  return (
+    <div className="driver-card" aria-live="polite">
+      <div className="driver-card-head">
+        {order.driver_photo
+          ? <img className="driver-card-photo" src={order.driver_photo} alt={'Photo de ' + (order.driver_name || 'votre livreur')} />
+          : <span className="driver-card-photo placeholder"><Truck size={26} /></span>}
+        <div>
+          <small>VOTRE LIVREUR</small>
+          <b>{order.driver_name || 'Livreur'}</b>
+          {order.driver_vehicle && <span className="driver-card-plate">{order.driver_vehicle}</span>}
+          {order.driver_zone && <span className="muted">Secteur : {order.driver_zone}</span>}
+        </div>
+      </div>
+      {eta && <p className="driver-card-eta"><Navigation size={16} />À environ <b>{eta.km < 1 ? Math.round(eta.km * 1000) + ' m' : eta.km.toFixed(1) + ' km'}</b> {eta.target} · <b>~{eta.minutes} min</b></p>}
+      {order.driver_phone && <div className="driver-card-actions">
+        <a className="btn primary" href={'tel:' + order.driver_phone}><Phone size={16} />Appeler</a>
+        <a className="btn ghost" href={whatsapp(order.driver_phone)} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>
+      </div>}
+    </div>
+  );
+}
 
 const FEEDBACK_CATEGORIES = [
   ['pickup_delay', 'Récupération trop longue'],
@@ -18,7 +61,11 @@ const elapsed = (from, now) => {
 };
 
 export default function Tracking({ onBack }) {
-  const [credentials, setCredentials] = useState({ order_id: new URLSearchParams(location.search).get('suivi') || '', phone: '' });
+  const [credentials, setCredentials] = useState(() => {
+    const orderId = new URLSearchParams(location.search).get('suivi') || '';
+    return { order_id: orderId, phone: rememberedTracking(orderId)?.phone || '' };
+  });
+  const previousStatus = useRef(null);
   const [order, setOrder] = useState(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -37,14 +84,14 @@ export default function Tracking({ onBack }) {
   }, []);
 
   useEffect(() => {
-    if (!order?.live_token || ['delivered', 'failed', 'cancelled'].includes(order.delivery_status)) return undefined;
+    if (!order?.live_token || FINAL.includes(order.delivery_status)) return undefined;
     const timer = setInterval(async () => {
       try {
         const latest = await api('/tracking/live/', { method: 'POST', body: { token: order.live_token } });
         setOrder(latest);
         setUpdateError('');
       } catch (x) { setUpdateError(x.message); }
-    }, 60000);
+    }, 15000);
     return () => clearInterval(timer);
   }, [order?.id, order?.live_token, order?.delivery_status]);
 
@@ -54,6 +101,7 @@ export default function Tracking({ onBack }) {
     setUpdateError('');
     try {
       const result = await api('/tracking/', { method: 'POST', body: { ...credentials, order_id: Number(credentials.order_id) } });
+      rememberTracking(result.id, credentials.phone);
       setOrder((previous) => {
         if (!previous || previous.id !== result.id) setFeedbackCategory(defaultFeedback(result.delivery_status));
         return result;
@@ -61,6 +109,21 @@ export default function Tracking({ onBack }) {
     } catch (x) { setErr(x.message || 'Commande introuvable. Vérifiez vos informations.'); }
     finally { setBusy(false); }
   };
+
+  // Ouverture depuis la commande : on affiche le suivi tout de suite, sans ressaisie.
+  useEffect(() => {
+    if (credentials.order_id && credentials.phone) track();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Le livreur vient d'accepter : on le signale (titre de l'onglet, vibration).
+  useEffect(() => {
+    if (!order) return;
+    if (previousStatus.current === 'created' && order.delivery_status === 'assigned') {
+      document.title = '🛵 Livreur en route — Noo Faar';
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    }
+    previousStatus.current = order.delivery_status;
+  }, [order?.delivery_status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshLive = async () => {
     if (!order?.live_token) {
@@ -135,10 +198,10 @@ export default function Tracking({ onBack }) {
             <div className="tracking-result-head"><div><small>COMMANDE</small><h3>#{order.id}</h3></div><Badge s={order.delivery_status}>{LABELS[order.delivery_status] || order.delivery_status}</Badge></div>
             {(order.items_description || order.items_photo) && <div className="tracking-package"><PackageCheck size={18} /><span>{order.items_description || 'Votre colis'}</span>{order.items_photo && <a className="tracking-package-photo" href={order.items_photo} target="_blank" rel="noreferrer"><img src={order.items_photo} alt="Photo du colis" /></a>}</div>}
             <Rail status={order.delivery_status} />
-            {(order.driver_name || order.driver_phone) && <div className="tracking-driver"><Truck size={18} /><div><small>VOTRE LIVREUR</small><b>{order.driver_name || 'Livreur'}</b></div>{order.driver_phone && <a className="btn primary small" href={'tel:' + order.driver_phone}><Phone size={15} />Appeler le livreur</a>}</div>}
+            {order.delivery_status === 'created' && <div className="driver-card searching"><span className="driver-card-photo placeholder"><Search size={24} /></span><div><b>Recherche d’un livreur…</b><span className="muted">Cette page se met à jour toute seule : la fiche du livreur s’affichera ici dès qu’il acceptera.</span></div></div>}
+            {(order.driver_name || order.driver_phone) && <DriverCard order={order} />}
             <div className="tracking-payment"><span>Paiement</span><Badge s={order.payment_status}>{LABELS[order.payment_status] || order.payment_status}</Badge></div>
             {order.events?.length > 0 && <ol className="tracking-events">{order.events.map((event, index) => <li key={`${event.status}-${event.created_at}-${index}`}><span className="tracking-event-dot" /><div><b>{LABELS[event.status] || event.status}</b><time>{dateTime(event.created_at)}</time>{event.note && <small>{event.note}</small>}{event.proof && <a className="tracking-proof" href={event.proof} target="_blank" rel="noreferrer"><img src={event.proof} alt="Photo de remise du colis" /><span>Photo de remise</span></a>}</div></li>)}</ol>}
-            {order.delivery_status === 'created' && <p className="tracking-wait">Votre commande est enregistrée. La livraison sera mise à jour dès son attribution.</p>}
             {order.delivery_status === 'assigned' && order.pickup_assigned_at && <p className="tracking-wait"><MapPin size={16} />Temps d’attente avant récupération : <b>{elapsed(order.pickup_assigned_at, now)}</b></p>}
             <section className="tracking-live-map">
               <div className="tracking-live-map-head">

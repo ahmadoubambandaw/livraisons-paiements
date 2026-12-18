@@ -1844,3 +1844,18 @@ body:has(.driver) { background: #F5F8F5; }
 .doc-reading.busy { color: var(--muted, #5b6b66); }
 .doc-reading.ok { color: #0f6e4e; }
 .doc-reading.fail { color: #a3361f; }
+
+/* Fiche du livreur sur la page de suivi */
+.driver-card { display: grid; gap: 12px; padding: 16px; margin: 14px 0; border-radius: 16px; background: #eef7f2; border: 1px solid #cfe6da; }
+.driver-card.searching { grid-template-columns: auto 1fr; align-items: center; background: #f5f7f6; border-style: dashed; }
+.driver-card.searching div { display: grid; gap: 4px; }
+.driver-card-head { display: flex; gap: 14px; align-items: center; }
+.driver-card-head > div { display: grid; gap: 3px; }
+.driver-card-head small { font-size: 11px; letter-spacing: .08em; color: #5b6b66; }
+.driver-card-head b { font-size: 18px; }
+.driver-card-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.driver-card-photo.placeholder { display: grid; place-items: center; background: #dcefe5; color: #0f6e4e; }
+.driver-card-plate { justify-self: start; font: 600 13px/1 ui-monospace, monospace; padding: 4px 8px; border-radius: 6px; background: #fff; border: 1px solid #b9cfc4; }
+.driver-card-eta { display: flex; gap: 6px; align-items: center; margin: 0; }
+.driver-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.driver-card-actions .btn { justify-content: center; }

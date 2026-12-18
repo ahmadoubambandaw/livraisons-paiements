@@ -55,6 +55,11 @@ def _public_tracking_data(order):
         and dispatch.driver_is_live(order.driver)
     )
     assigned_at = dispatch.pickup_assigned_at(order)
+    driver = order.driver if order.driver and order.delivery_status in dispatch.ACTIVE_STATUSES else None
+    driver_photo = None
+    if driver:
+        photo = driver.documents.filter(kind=DriverDocument.Kind.PHOTO).order_by('-created_at').first()
+        driver_photo = photo.file.url if photo and photo.file else None
     actual_phone = ''.join(ch for ch in order.customer.phone if ch.isdigit())
     return {
         'id': order.id,
@@ -74,8 +79,12 @@ def _public_tracking_data(order):
         'driver_latitude': order.driver.latitude if driver_is_live else None,
         'driver_longitude': order.driver.longitude if driver_is_live else None,
         'driver_location_updated_at': order.driver.location_updated_at if driver_is_live else None,
-        'driver_name': order.driver.get_full_name() if order.driver and order.delivery_status in dispatch.ACTIVE_STATUSES else '',
-        'driver_phone': order.driver.phone if order.driver and order.delivery_status in dispatch.ACTIVE_STATUSES else '',
+        # Fiche du livreur, visible seulement pendant la course (jamais ses pièces ni leurs numéros).
+        'driver_name': (driver.get_full_name() or driver.username) if driver else '',
+        'driver_phone': driver.phone if driver else '',
+        'driver_photo': driver_photo,
+        'driver_vehicle': driver.matricule if driver else '',
+        'driver_zone': driver.zone if driver else '',
         'pickup_assigned_at': assigned_at,
         'feedbacks': CustomerFeedbackSerializer(order.feedbacks.all(), many=True).data,
         'events': [

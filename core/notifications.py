@@ -57,7 +57,7 @@ def _message_for(order, event_status, event_type):
 
 def schedule_customer_notification(order, event_status, *, event_type=None):
     event_type = event_type or event_status
-    if event_type not in MESSAGES:
+    if not settings.CUSTOMER_SMS_ENABLED or event_type not in MESSAGES:
         return
     defaults = {
         'event_status': event_status,

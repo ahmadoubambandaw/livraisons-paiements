@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, MapPinned, PackageCheck, Send } from 'luc
 import { api } from '../api';
 import { ErrorNote, Field, money, useLoad } from '../ui';
 import AddressPicker from '../AddressPicker';
+import { rememberTracking } from '../trackingSession';
 import { hasCircle, zoneForPoint } from '../zones';
 
 const EMPTY = {
@@ -71,6 +72,9 @@ export default function PublicOrder({ onBack }) {
         method: 'POST',
         body,
       });
+      // Pas de SMS : on ouvre directement la page de suivi, qui affichera le livreur dès son attribution.
+      rememberTracking(result.id, form.customer_phone);
+      location.assign('/?suivi=' + result.id);
       setOrder(result);
     } catch (e) {
       setError(e.message);

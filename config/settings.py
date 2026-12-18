@@ -147,7 +147,7 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
     'DEFAULT_THROTTLE_RATES': {
         'public_tracking': '20/hour',
-        'public_tracking_live': '90/hour',
+        'public_tracking_live': '400/hour',
         'public_registration': '5/hour',
         'public_order': '5/hour',
         'geocoding': '300/hour',
@@ -166,6 +166,8 @@ TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '')
 TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '')
 TWILIO_FROM_NUMBER = os.environ.get('TWILIO_FROM_NUMBER', '')
 PUBLIC_APP_URL = os.environ.get('PUBLIC_APP_URL', '')
+# SMS clients : désactivés, le client suit sa commande sur la page de suivi. Mettre 1 pour les réactiver.
+CUSTOMER_SMS_ENABLED = os.environ.get('CUSTOMER_SMS_ENABLED', '0') == '1'
 
 # ---- Production ----
 import dj_database_url

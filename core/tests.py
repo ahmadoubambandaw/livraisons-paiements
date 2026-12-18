@@ -15,6 +15,7 @@ from .models import (AuditLog, Customer, CustomerFeedback, CustomerNotification,
                      Transaction, User)
 
 
+@override_settings(CUSTOMER_SMS_ENABLED=True)  # la plupart des tests vérifient aussi les SMS
 class BaseCase(APITestCase):
     keep_seed_zones = False  # zones de Dakar créées par la migration 0012
 
@@ -1109,3 +1110,44 @@ class GeminiModelFallbackTests(APITestCase):
         self.assertTrue(calls[-1].endswith('gemini-4-flash:generateContent'))
         self.assertEqual(sum('pageSize' in url for url in calls), 1)  # modèle gardé en cache
         self.assertFalse(any('key=' in url for url in calls))
+
+
+class TrackingDriverCardTests(BaseCase):
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+        self.d1.first_name, self.d1.last_name = 'Modou', 'Fall'
+        self.d1.phone, self.d1.matricule, self.d1.zone = '771112233', 'DK-1234-AB', 'Médina'
+        self.d1.save()
+
+    def test_driver_card_during_mission_without_documents_numbers(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from core.models import DriverDocument
+        DriverDocument.objects.create(driver=self.d1, kind='photo', uploaded_by=self.admin,
+                                      file=SimpleUploadedFile('p.jpg', b'x', content_type='image/jpeg'))
+        DriverDocument.objects.create(driver=self.d1, kind='cni', number='1755199501234', uploaded_by=self.admin,
+                                      file=SimpleUploadedFile('c.jpg', b'x', content_type='image/jpeg'))
+        order = self.order(2000, driver=self.d1)
+        order.delivery_status = Order.DeliveryStatus.ASSIGNED
+        order.save()
+        r = self.client.post('/api/tracking/', {'order_id': order.id, 'phone': self.cust.phone}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['driver_name'], 'Modou Fall')
+        self.assertEqual(r.data['driver_vehicle'], 'DK-1234-AB')
+        self.assertTrue(r.data['driver_photo'])
+        self.assertNotIn('1755199501234', str(r.data))
+
+    def test_no_driver_card_after_delivery(self):
+        order = self.order(2000, driver=self.d1)
+        order.delivery_status = Order.DeliveryStatus.DELIVERED
+        order.save()
+        r = self.client.post('/api/tracking/', {'order_id': order.id, 'phone': self.cust.phone}, format='json')
+        self.assertEqual((r.data['driver_name'], r.data['driver_vehicle'], r.data['driver_photo']), ('', '', None))
+
+    @override_settings(CUSTOMER_SMS_ENABLED=False)
+    def test_no_sms_when_disabled(self):
+        from core.notifications import schedule_customer_notification
+        order = self.order(2000)
+        schedule_customer_notification(order, Order.DeliveryStatus.CREATED)
+        self.assertFalse(order.notifications.exists())
