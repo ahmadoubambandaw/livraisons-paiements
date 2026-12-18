@@ -20,9 +20,10 @@ CACHE_KEY = 'gemini:model'
 
 
 class GeminiError(Exception):
-    def __init__(self, message, status=None):
+    def __init__(self, message, status=None, reason=''):
         super().__init__(message)
         self.status = status
+        self.reason = reason or (f'HTTP_{status}' if status else 'UNREACHABLE')
 
 
 def _request(url, api_key, payload=None, timeout=30):
@@ -86,7 +87,11 @@ def _text(result):
         for part in candidate.get('content', {}).get('parts', []):
             if part.get('text') and not part.get('thought'):
                 return part['text']
-    raise GeminiError('Réponse vide du modèle.')
+    reasons = [c.get('finishReason', '') for c in result.get('candidates', [])]
+    blocked = (result.get('promptFeedback') or {}).get('blockReason', '')
+    reason = blocked or ','.join(r for r in reasons if r) or 'EMPTY'
+    logger.warning('Gemini sans texte : %s', reason)
+    raise GeminiError(f'Réponse vide du modèle ({reason}).', reason=reason)
 
 
 def generate_json(payload, timeout=30):
@@ -113,4 +118,5 @@ def generate_json(payload, timeout=30):
     try:
         return json.loads(_text(result))
     except json.JSONDecodeError as error:
-        raise GeminiError('Réponse illisible du modèle.') from error
+        logger.warning('Gemini : JSON illisible')
+        raise GeminiError('Réponse illisible du modèle.', reason='BAD_JSON') from error

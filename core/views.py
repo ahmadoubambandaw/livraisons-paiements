@@ -174,7 +174,9 @@ class DocumentReadView(APIView):
         try:
             return Response(read_document(values['kind'], values['file'], values.get('back_file')))
         except DocumentReadError as error:
-            return Response({'detail': str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            # « reason » : code technique court (ex. HTTP_429, SAFETY) pour le diagnostic, sans donnée sensible.
+            reason = error.args[1] if len(error.args) > 1 else ''
+            return Response({'detail': error.args[0], 'reason': reason}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 class AccountRegistrationView(APIView):

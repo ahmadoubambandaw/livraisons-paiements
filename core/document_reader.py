@@ -101,9 +101,10 @@ def read_document(kind, front, back=None):
                              'temperature': 0, 'maxOutputTokens': 4096},
     }
     try:
-        output = generate_json(payload, timeout=40)
+        output = generate_json(payload, timeout=25)  # gunicorn coupe à 30 s
     except GeminiError as error:
         if str(error) == 'not_configured':
             raise DocumentReadError('La lecture automatique des pièces n’est pas configurée.') from error
-        raise DocumentReadError('La lecture automatique est momentanément indisponible.') from error
+        error_reason = getattr(error, 'reason', '')
+        raise DocumentReadError('La lecture automatique est momentanément indisponible.', error_reason) from error
     return clean_result(kind, output)
