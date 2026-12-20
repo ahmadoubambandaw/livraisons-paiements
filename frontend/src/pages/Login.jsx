@@ -1,17 +1,44 @@
-import { lazy, Suspense, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, Camera, Eye, EyeOff, Headset, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Bell, Bike, BriefcaseBusiness, Camera, ChevronRight, CreditCard, Eye, EyeOff, Headset, History, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
 import { api, setToken, clearToken, DEMO } from '../api';
 import { ErrorNote, Field, useLoad } from '../ui';
 
 const DakarMiniMap = lazy(() => import('../DakarMiniMap'));
 
 const fcfa = (n) => Number(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' F';
+const normalize = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
-// Quartiers de Dakar : trajet d'exemple pour illustrer le suivi en direct (carte décorative, pas une commande réelle).
-const PLATEAU = [14.6708, -17.4316];
-const ALMADIES = [14.7461, -17.5125];
-const HERO_ROUTE = [{ coords: PLATEAU, color: '#0e5e4a' }, { coords: ALMADIES, color: '#18764f' }];
-const PHONE_POINT = [{ coords: ALMADIES, color: '#18764f' }];
+// Coordonnées approximatives de quartiers de Dakar, pour placer les zones de livraison réelles sur la mini-carte.
+const ZONE_COORDS = {
+  plateau: [14.6708, -17.4316],
+  medina: [14.6833, -17.4500],
+  fann: [14.6870, -17.4700],
+  'point e': [14.6940, -17.4650],
+  mermoz: [14.7080, -17.4800],
+  'sacre coeur': [14.7150, -17.4700],
+  liberte: [14.7040, -17.4560],
+  ouakam: [14.7230, -17.4890],
+  ngor: [14.7558, -17.5133],
+  almadies: [14.7461, -17.5125],
+  yoff: [14.7500, -17.4800],
+  'grand yoff': [14.7270, -17.4530],
+  'parcelles assainies': [14.7550, -17.4330],
+  pikine: [14.7547, -17.3900],
+  guediawaye: [14.7770, -17.3980],
+  'keur massar': [14.7830, -17.3190],
+  rufisque: [14.7167, -17.2667],
+};
+const findZoneCoords = (name) => {
+  const n = normalize(name || '');
+  const key = Object.keys(ZONE_COORDS).find((k) => n.includes(k) || k.includes(n));
+  return key ? ZONE_COORDS[key] : null;
+};
+
+const PHONE_GROUPS = [
+  { label: 'Suivi', rows: [['Alertes de livraison', Bell], ['Localisation', MapPin]] },
+  { label: 'Paiement', rows: [['Wave, Orange Money, Espèces', CreditCard]] },
+  { label: 'Compte', rows: [['Historique des commandes', History], ['Adresses enregistrées', MapPin]] },
+];
 
 const FAQ = [
   ['Combien coûte une livraison à Dakar ?', 'Le prix dépend du quartier de livraison. Il s’affiche avant que vous validiez la commande, sans surprise.'],
@@ -33,6 +60,11 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
   const [company] = useLoad('/public/company/');
   const activeZones = (zones || []).filter((z) => z.is_active).sort((a, b) => a.fee - b.fee || a.name.localeCompare(b.name, 'fr'));
   const cheapest = activeZones[0]?.fee;
+  const [heroZone, setHeroZone] = useState(null);
+  const heroPoints = useMemo(() => activeZones
+    .map((z) => ({ coords: findZoneCoords(z.name), label: z.name, data: z }))
+    .filter((p) => p.coords)
+    .slice(0, 6), [zones]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
@@ -133,12 +165,29 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
             </div>
           </div>
 
-          <div className="client-hero-map" aria-hidden="true">
+          <div className="client-hero-map">
             <div className="client-hero-map-head"><span className="client-hero-map-live"><i />DISPATCH · DAKAR</span></div>
-            <Suspense fallback={<div className="client-hero-map-canvas client-map-fallback" />}>
-              <DakarMiniMap className="client-hero-map-canvas" points={HERO_ROUTE} />
-            </Suspense>
-            <div className="client-hero-map-route"><span>Exemple : Plateau → Almadies</span><b>Suivi GPS en direct</b></div>
+            {heroPoints.length > 1 ? (
+              <Suspense fallback={<div className="client-hero-map-canvas client-map-fallback" />}>
+                <DakarMiniMap
+                  className="client-hero-map-canvas"
+                  points={heroPoints.map((p) => ({ ...p, selected: p.data === heroZone }))}
+                  onSelect={setHeroZone}
+                />
+              </Suspense>
+            ) : (
+              <div className="client-hero-map-canvas client-map-fallback" />
+            )}
+            {heroZone ? (
+              <div className="client-hero-map-panel">
+                <div className="client-hero-map-panel-head"><MapPin size={14} />{heroZone.name}</div>
+                <div className="client-hero-map-panel-row"><Tag size={13} />Tarif : <b>{fcfa(heroZone.fee)}</b></div>
+                <div className="client-hero-map-panel-row"><Navigation size={13} />Suivi GPS en direct jusqu’à la remise</div>
+                <button type="button" className="btn primary small" onClick={onOrder}>Commander vers {heroZone.name} <ArrowRight size={14} /></button>
+              </div>
+            ) : (
+              <p className="client-hero-map-hint">Cliquez sur un repère pour voir le tarif de la zone</p>
+            )}
           </div>
         </div>
 
@@ -187,17 +236,22 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
           <div className="client-how-preview" aria-hidden="true">
             <div className="client-phone-mockup">
               <div className="client-phone-notch" />
-              <div className="client-phone-screen">
-                <Suspense fallback={<div className="client-phone-map client-map-fallback" />}>
-                  <DakarMiniMap className="client-phone-map" points={PHONE_POINT} zoom={14} />
-                </Suspense>
-                <span className="client-phone-eyebrow">APERÇU DE L’APPLICATION</span>
-                <div className="client-phone-card">
-                  <div className="client-phone-card-head"><span>Commande</span><b className="client-phone-badge">En route</b></div>
-                  <div className="client-phone-rail"><i className="on" /><i className="on" /><i /></div>
-                  <small>Récupéré</small>
-                  <p><Navigation size={13} />Livreur à 1,2 km · ~6 min</p>
-                </div>
+              <div className="client-phone-screen client-phone-settings">
+                <span className="client-phone-settings-title">Préférences</span>
+                {PHONE_GROUPS.map((g) => (
+                  <div className="client-phone-group" key={g.label}>
+                    <span className="client-phone-group-label">{g.label}</span>
+                    <div className="client-phone-group-card">
+                      {g.rows.map(([text, Icon]) => (
+                        <div className="client-phone-row" key={text}>
+                          <span className="client-phone-row-icon"><Icon size={12} /></span>
+                          <span>{text}</span>
+                          <ChevronRight size={13} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
