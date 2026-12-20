@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation, Wallet, CheckCircle2, FileDown } from 'lucide-react';
+import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation, Wallet, CheckCircle2, FileDown, Clock, Star, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, apiUrl } from '../api';
-import { Badge, ErrorNote, Field, LABELS, Rail, dateTime, money } from '../ui';
+import { Badge, ErrorNote, Field, LABELS, Panel, Rail, dateTime, money } from '../ui';
 import TrackingMap from '../TrackingMap';
 import { distanceKm } from '../zones';
 import { rememberTracking, rememberedTracking } from '../trackingSession';
@@ -153,6 +153,7 @@ export default function Tracking({ onBack }) {
   const [feedbackCategory, setFeedbackCategory] = useState('pickup_delay');
   const [feedbackMessage, setFeedbackMessage] = useState('');
   const [feedbackBusy, setFeedbackBusy] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -256,61 +257,93 @@ export default function Tracking({ onBack }) {
     finally { setFeedbackBusy(false); }
   };
   return (
-    <main className="tracking-page">
+    <main className="tracking-page tracking-page-map">
       <header className="tracking-header">
         <a className="brand tracking-brand" href="#" onClick={(e) => { e.preventDefault(); onBack(); }}><span className="brand-mark"><Truck size={22} /></span><span>Nio Far <b>Logistic</b></span></a>
         <button className="tracking-back" onClick={onBack}><ArrowLeft size={16} />Accueil</button>
       </header>
-      <section className="tracking-layout">
-        <div className="tracking-intro"><span className="login-eyebrow"><span />SUIVI DE LIVRAISON</span><h1>Votre colis,<br /><span>en route vers vous.</span></h1><p>Consultez les dernières étapes de votre livraison en toute simplicité.</p><div className="tracking-assurance"><ShieldCheck size={17} /><span>Vos informations servent uniquement à retrouver votre commande.</span></div></div>
-        <div className="tracking-card">
-          <div className="tracking-card-head"><span className="tracking-icon"><Search size={19} /></span><div><h2>Suivre un colis</h2><p>Renseignez les informations de votre commande.</p></div></div>
-          <form className="tracking-form" onSubmit={submit}>
-            <Field label="Numéro de commande"><input type="number" min="1" required inputMode="numeric" placeholder="Ex. 1042" value={credentials.order_id} onChange={(e) => setCredentials({ ...credentials, order_id: e.target.value })} /></Field>
-            <Field label="Téléphone du destinataire" hint="Le numéro de la personne qui reçoit le colis."><input type="tel" required inputMode="tel" autoComplete="tel" placeholder="77 123 45 67" value={credentials.phone} onChange={(e) => setCredentials({ ...credentials, phone: e.target.value })} /></Field>
-            <ErrorNote>{err}</ErrorNote>
-            <button className="btn primary big" disabled={busy}>{busy ? 'Recherche…' : <><Search size={17} />Rechercher ma commande</>}</button>
-          </form>
-          {order && <section className="tracking-result" aria-live="polite">
-            <div className="tracking-result-head"><div><small>COMMANDE</small><h3>#{order.id}</h3></div><Badge s={order.delivery_status}>{LABELS[order.delivery_status] || order.delivery_status}</Badge></div>
-            {(order.items_description || order.items_photo) && <div className="tracking-package"><PackageCheck size={18} /><span>{order.items_description || 'Votre colis'}</span>{order.items_photo && <a className="tracking-package-photo" href={order.items_photo} target="_blank" rel="noreferrer"><img src={order.items_photo} alt="Photo du colis" /></a>}</div>}
-            <Rail status={order.delivery_status} />
-            {order.delivery_status === 'created' && <div className="driver-card searching"><span className="driver-card-photo placeholder"><Search size={24} /></span><div><b>Recherche d’un livreur…</b><span className="muted">Cette page se met à jour toute seule : la fiche du livreur s’affichera ici dès qu’il acceptera.</span></div></div>}
-            {(order.driver_name || order.driver_phone) && <DriverCard order={order} />}
-            <RatingCard key={order.id} order={order} credentials={credentials} onSaved={() => null} />
-            <PayCard order={order} credentials={credentials} />
-            <div className="tracking-payment"><span>Paiement</span><Badge s={order.payment_status}>{LABELS[order.payment_status] || order.payment_status}</Badge></div>
-            {order.receipt_available && order.live_token && <a className="btn ghost receipt-link" href={apiUrl('/tracking/receipt/?token=' + encodeURIComponent(order.live_token))} download><FileDown size={17} />Télécharger mon reçu (PDF)</a>}
-            {order.events?.length > 0 && <ol className="tracking-events">{order.events.map((event, index) => <li key={`${event.status}-${event.created_at}-${index}`}><span className="tracking-event-dot" /><div><b>{LABELS[event.status] || event.status}</b><time>{dateTime(event.created_at)}</time>{event.note && <small>{event.note}</small>}{event.proof && <a className="tracking-proof" href={event.proof} target="_blank" rel="noreferrer"><img src={event.proof} alt="Photo de remise du colis" /><span>Photo de remise</span></a>}</div></li>)}</ol>}
-            {order.delivery_status === 'assigned' && order.pickup_assigned_at && <p className="tracking-wait"><MapPin size={16} />Temps d’attente avant récupération : <b>{elapsed(order.pickup_assigned_at, now)}</b></p>}
-            <section className="tracking-live-map">
-              <div className="tracking-live-map-head">
-                <div><h4>Position de la commande</h4><small>{order.driver_location_updated_at ? `Position livreur mise à jour à ${new Date(order.driver_location_updated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'La position du livreur apparaîtra dès que son GPS sera disponible.'}</small></div>
-                <button className="btn ghost small" type="button" onClick={refreshLive} disabled={busy || refreshing}><RefreshCw size={15} />{refreshing ? 'Actualisation…' : 'Actualiser'}</button>
-              </div>
-              <TrackingMap order={order} />
-              <div className="tracking-map-legend"><span className="pickup">Enlèvement</span><span className="destination">Destination</span><span className="driver">Livreur</span></div>
-            </section>
-            <ErrorNote>{updateError}</ErrorNote>
-            {order.can_cancel && <form className="tracking-action-form" onSubmit={cancel}>
-              <h4><XCircle size={17} />Annuler cette commande</h4>
-              <p className="muted">L’annulation est possible avant la récupération du colis. Elle ne déclenche pas automatiquement un remboursement éventuel.</p>
-              <Field label="Motif de l’annulation"><textarea required maxLength={500} rows={2} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} /></Field>
-              <button className="btn danger" disabled={cancelBusy}>{cancelBusy ? 'Annulation…' : 'Annuler la commande'}</button>
-            </form>}
-            <form className="tracking-action-form" onSubmit={sendFeedback}>
-              <h4><MessageSquareText size={17} />Votre avis ou signalement</h4>
-              <Field label="Motif">
-                <select required value={feedbackCategory} onChange={(e) => setFeedbackCategory(e.target.value)}>
-                  {FEEDBACK_CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </Field>
-              <Field label="Précisions (facultatif)"><textarea maxLength={1000} rows={2} value={feedbackMessage} onChange={(e) => setFeedbackMessage(e.target.value)} /></Field>
-              <button className="btn primary" disabled={feedbackBusy}>{feedbackBusy ? 'Envoi…' : 'Envoyer mon retour'}</button>
-              {(order.feedbacks || []).length > 0 && <ul className="tracking-feedback-list">{order.feedbacks.map((feedback) => <li key={feedback.id}><b>{feedback.category_label}</b>{feedback.message && <span>{feedback.message}</span>}<time>{dateTime(feedback.created_at)}</time></li>)}</ul>}
-            </form>
-          </section>}
+      <section className="tracking-map-layout">
+        <div className="tracking-map-stage">
+          <TrackingMap order={order || {}} />
+          {order && (
+            <button type="button" className="tracking-map-refresh" onClick={refreshLive} disabled={busy || refreshing}>
+              <RefreshCw size={15} />{refreshing ? 'Actualisation…' : 'Actualiser'}
+            </button>
+          )}
+          <div className="tracking-map-legend"><span className="pickup">Enlèvement</span><span className="destination">Destination</span><span className="driver">Livreur</span></div>
+          {order && <p className="tracking-map-updated">{order.driver_location_updated_at ? `Position livreur mise à jour à ${new Date(order.driver_location_updated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : 'La position du livreur apparaîtra dès que son GPS sera disponible.'}</p>}
+          {!sidebarOpen && (
+            <button type="button" className="tracking-sidebar-reveal" onClick={() => setSidebarOpen(true)}>
+              <ChevronLeft size={16} />Suivi
+            </button>
+          )}
         </div>
+
+        {sidebarOpen && <aside className="tracking-sidebar">
+          <button type="button" className="tracking-sidebar-hide" onClick={() => setSidebarOpen(false)}>
+            <ChevronRight size={15} />Masquer
+          </button>
+
+          <Panel icon={Search} title="Suivre un colis" defaultOpen={!order}>
+            <form className="tracking-form" onSubmit={submit}>
+              <Field label="Numéro de commande"><input type="number" min="1" required inputMode="numeric" placeholder="Ex. 1042" value={credentials.order_id} onChange={(e) => setCredentials({ ...credentials, order_id: e.target.value })} /></Field>
+              <Field label="Téléphone du destinataire" hint="Le numéro de la personne qui reçoit le colis."><input type="tel" required inputMode="tel" autoComplete="tel" placeholder="77 123 45 67" value={credentials.phone} onChange={(e) => setCredentials({ ...credentials, phone: e.target.value })} /></Field>
+              <ErrorNote>{err}</ErrorNote>
+              <button className="btn primary big" disabled={busy}>{busy ? 'Recherche…' : <><Search size={17} />Rechercher ma commande</>}</button>
+            </form>
+            {!order && <div className="tracking-assurance"><ShieldCheck size={17} /><span>Vos informations servent uniquement à retrouver votre commande.</span></div>}
+          </Panel>
+
+          {order && <>
+            <Panel icon={PackageCheck} title={'Commande #' + order.id}>
+              <Badge s={order.delivery_status}>{LABELS[order.delivery_status] || order.delivery_status}</Badge>
+              {(order.items_description || order.items_photo) && <div className="tracking-package"><PackageCheck size={18} /><span>{order.items_description || 'Votre colis'}</span>{order.items_photo && <a className="tracking-package-photo" href={order.items_photo} target="_blank" rel="noreferrer"><img src={order.items_photo} alt="Photo du colis" /></a>}</div>}
+              <Rail status={order.delivery_status} />
+              {order.delivery_status === 'assigned' && order.pickup_assigned_at && <p className="tracking-wait"><MapPin size={16} />Temps d’attente avant récupération : <b>{elapsed(order.pickup_assigned_at, now)}</b></p>}
+              <ErrorNote>{updateError}</ErrorNote>
+            </Panel>
+
+            <Panel icon={Truck} title="Livreur">
+              {order.delivery_status === 'created' && <div className="driver-card searching"><span className="driver-card-photo placeholder"><Search size={24} /></span><div><b>Recherche d’un livreur…</b><span className="muted">Cette page se met à jour toute seule : la fiche du livreur s’affichera ici dès qu’il acceptera.</span></div></div>}
+              {(order.driver_name || order.driver_phone) && <DriverCard order={order} />}
+            </Panel>
+
+            <Panel icon={Wallet} title="Paiement">
+              <div className="tracking-payment"><span>Statut</span><Badge s={order.payment_status}>{LABELS[order.payment_status] || order.payment_status}</Badge></div>
+              <PayCard order={order} credentials={credentials} />
+              {order.receipt_available && order.live_token && <a className="btn ghost receipt-link" href={apiUrl('/tracking/receipt/?token=' + encodeURIComponent(order.live_token))} download><FileDown size={17} />Télécharger mon reçu (PDF)</a>}
+            </Panel>
+
+            {order.events?.length > 0 && <Panel icon={Clock} title="Étapes" defaultOpen={false}>
+              <ol className="tracking-events">{order.events.map((event, index) => <li key={`${event.status}-${event.created_at}-${index}`}><span className="tracking-event-dot" /><div><b>{LABELS[event.status] || event.status}</b><time>{dateTime(event.created_at)}</time>{event.note && <small>{event.note}</small>}{event.proof && <a className="tracking-proof" href={event.proof} target="_blank" rel="noreferrer"><img src={event.proof} alt="Photo de remise du colis" /><span>Photo de remise</span></a>}</div></li>)}</ol>
+            </Panel>}
+
+            {order.can_rate && <Panel icon={Star} title="Votre avis" defaultOpen={!order.rating}>
+              <RatingCard key={order.id} order={order} credentials={credentials} onSaved={() => null} />
+            </Panel>}
+
+            {order.can_cancel && <Panel icon={XCircle} title="Annuler cette commande" defaultOpen={false}>
+              <form className="tracking-action-form" onSubmit={cancel}>
+                <p className="muted">L’annulation est possible avant la récupération du colis. Elle ne déclenche pas automatiquement un remboursement éventuel.</p>
+                <Field label="Motif de l’annulation"><textarea required maxLength={500} rows={2} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} /></Field>
+                <button className="btn danger" disabled={cancelBusy}>{cancelBusy ? 'Annulation…' : 'Annuler la commande'}</button>
+              </form>
+            </Panel>}
+
+            <Panel icon={MessageSquareText} title="Avis ou signalement" defaultOpen={false}>
+              <form className="tracking-action-form" onSubmit={sendFeedback}>
+                <Field label="Motif">
+                  <select required value={feedbackCategory} onChange={(e) => setFeedbackCategory(e.target.value)}>
+                    {FEEDBACK_CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </Field>
+                <Field label="Précisions (facultatif)"><textarea maxLength={1000} rows={2} value={feedbackMessage} onChange={(e) => setFeedbackMessage(e.target.value)} /></Field>
+                <button className="btn primary" disabled={feedbackBusy}>{feedbackBusy ? 'Envoi…' : 'Envoyer mon retour'}</button>
+              </form>
+              {(order.feedbacks || []).length > 0 && <ul className="tracking-feedback-list">{order.feedbacks.map((feedback) => <li key={feedback.id}><b>{feedback.category_label}</b>{feedback.message && <span>{feedback.message}</span>}<time>{dateTime(feedback.created_at)}</time></li>)}</ul>}
+            </Panel>
+          </>}
+        </aside>}
       </section>
       <footer className="tracking-footer">Nio Far Logistic <span>·</span> Sénégal</footer>
     </main>

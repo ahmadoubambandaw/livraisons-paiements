@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { X, CheckCircle2, AlertCircle, Inbox } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Inbox, Minus, Plus } from 'lucide-react';
 import { api } from './api';
 
 /* ---------- Formatage ---------- */
@@ -105,6 +105,20 @@ export function Confirm({ open, title, text, confirm = 'Confirmer', danger, onCa
           <button className={'btn ' + (danger ? 'danger' : 'primary')} onClick={onConfirm} autoFocus>{confirm}</button></div>
       </div>
     </div>
+  );
+}
+
+/* Panneau repliable (carte + barre latérale façon « marketplace ») */
+export function Panel({ icon: Icon, title, defaultOpen = true, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="panel">
+      <button type="button" className="panel-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="panel-title">{Icon && <Icon size={16} />}{title}</span>
+        <span className="panel-toggle" aria-hidden="true">{open ? <Minus size={13} /> : <Plus size={13} />}</span>
+      </button>
+      {open && <div className="panel-body">{children}</div>}
+    </section>
   );
 }
 
