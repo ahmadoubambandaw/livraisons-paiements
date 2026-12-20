@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bell, Bike, BriefcaseBusiness, Camera, ChevronRight, CreditCard, Eye, EyeOff, Headset, History, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, Camera, Eye, EyeOff, Headset, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
 import { api, setToken, clearToken, DEMO } from '../api';
 import { ErrorNote, Field, useLoad } from '../ui';
 
@@ -33,12 +33,6 @@ const findZoneCoords = (name) => {
   const key = Object.keys(ZONE_COORDS).find((k) => n.includes(k) || k.includes(n));
   return key ? ZONE_COORDS[key] : null;
 };
-
-const PHONE_GROUPS = [
-  { label: 'Suivi', rows: [['Alertes de livraison', Bell], ['Localisation', MapPin]] },
-  { label: 'Paiement', rows: [['Wave, Orange Money, Espèces', CreditCard]] },
-  { label: 'Compte', rows: [['Historique des commandes', History], ['Adresses enregistrées', MapPin]] },
-];
 
 const FAQ = [
   ['Combien coûte une livraison à Dakar ?', 'Le prix dépend du quartier de livraison. Il s’affiche avant que vous validiez la commande, sans surprise.'],
@@ -236,22 +230,8 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
           <div className="client-how-preview" aria-hidden="true">
             <div className="client-phone-mockup">
               <div className="client-phone-notch" />
-              <div className="client-phone-screen client-phone-settings">
-                <span className="client-phone-settings-title">Préférences</span>
-                {PHONE_GROUPS.map((g) => (
-                  <div className="client-phone-group" key={g.label}>
-                    <span className="client-phone-group-label">{g.label}</span>
-                    <div className="client-phone-group-card">
-                      {g.rows.map(([text, Icon]) => (
-                        <div className="client-phone-row" key={text}>
-                          <span className="client-phone-row-icon"><Icon size={12} /></span>
-                          <span>{text}</span>
-                          <ChevronRight size={13} />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+              <div className="client-phone-screen client-phone-screenshot">
+                <img src="/apercu-suivi.webp" alt="Capture d’écran de la page de suivi Nio Far Logistic" loading="lazy" />
               </div>
             </div>
           </div>
