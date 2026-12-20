@@ -1,38 +1,9 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, Camera, Eye, EyeOff, Headset, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
 import { api, setToken, clearToken, DEMO } from '../api';
 import { ErrorNote, Field, useLoad } from '../ui';
 
-const DakarMiniMap = lazy(() => import('../DakarMiniMap'));
-
 const fcfa = (n) => Number(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' F';
-const normalize = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-
-// Coordonnées approximatives de quartiers de Dakar, pour placer les zones de livraison réelles sur la mini-carte.
-const ZONE_COORDS = {
-  plateau: [14.6708, -17.4316],
-  medina: [14.6833, -17.4500],
-  fann: [14.6870, -17.4700],
-  'point e': [14.6940, -17.4650],
-  mermoz: [14.7080, -17.4800],
-  'sacre coeur': [14.7150, -17.4700],
-  liberte: [14.7040, -17.4560],
-  ouakam: [14.7230, -17.4890],
-  ngor: [14.7558, -17.5133],
-  almadies: [14.7461, -17.5125],
-  yoff: [14.7500, -17.4800],
-  'grand yoff': [14.7270, -17.4530],
-  'parcelles assainies': [14.7550, -17.4330],
-  pikine: [14.7547, -17.3900],
-  guediawaye: [14.7770, -17.3980],
-  'keur massar': [14.7830, -17.3190],
-  rufisque: [14.7167, -17.2667],
-};
-const findZoneCoords = (name) => {
-  const n = normalize(name || '');
-  const key = Object.keys(ZONE_COORDS).find((k) => n.includes(k) || k.includes(n));
-  return key ? ZONE_COORDS[key] : null;
-};
 
 const FAQ = [
   ['Combien coûte une livraison à Dakar ?', 'Le prix dépend du quartier de livraison. Il s’affiche avant que vous validiez la commande, sans surprise.'],
@@ -54,11 +25,6 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
   const [company] = useLoad('/public/company/');
   const activeZones = (zones || []).filter((z) => z.is_active).sort((a, b) => a.fee - b.fee || a.name.localeCompare(b.name, 'fr'));
   const cheapest = activeZones[0]?.fee;
-  const [heroZone, setHeroZone] = useState(null);
-  const heroPoints = useMemo(() => activeZones
-    .map((z) => ({ coords: findZoneCoords(z.name), label: z.name, data: z }))
-    .filter((p) => p.coords)
-    .slice(0, 6), [zones]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (e) => {
     e.preventDefault();
@@ -143,45 +109,18 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
       </header>
 
       <section className="client-home-content">
-        <div className="client-hero">
-          <div className="client-home-heading">
-            <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
-            <h1>Livraison de colis à Dakar.<br /><span className="accent">Suivie en direct.</span></h1>
-            <p>Envoyez un colis en quelques étapes{cheapest != null ? <> dès <b>{fcfa(cheapest)}</b></> : null}, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
-            <div className="client-badges" aria-hidden="true">
-              <span className="client-badge"><Navigation size={13} />Suivi GPS en direct</span>
-              <span className="client-badge"><ShieldCheck size={13} />Livreurs vérifiés</span>
-              <span className="client-badge"><Wallet size={13} />Wave · Orange Money · Espèces</span>
-            </div>
-            <div className="client-hero-actions">
-              <button type="button" className="btn primary" onClick={onOrder}>Envoyer un colis <ArrowRight size={18} /></button>
-              <button type="button" className="btn ghost" onClick={onTrack}>Suivre un colis</button>
-            </div>
+        <div className="client-home-heading">
+          <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
+          <h1>Livraison de colis à Dakar.<br /><span className="accent">Suivie en direct.</span></h1>
+          <p>Envoyez un colis en quelques étapes{cheapest != null ? <> dès <b>{fcfa(cheapest)}</b></> : null}, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
+          <div className="client-badges" aria-hidden="true">
+            <span className="client-badge"><Navigation size={13} />Suivi GPS en direct</span>
+            <span className="client-badge"><ShieldCheck size={13} />Livreurs vérifiés</span>
+            <span className="client-badge"><Wallet size={13} />Wave · Orange Money · Espèces</span>
           </div>
-
-          <div className="client-hero-map">
-            <div className="client-hero-map-head"><span className="client-hero-map-live"><i />DISPATCH · DAKAR</span></div>
-            {heroPoints.length > 1 ? (
-              <Suspense fallback={<div className="client-hero-map-canvas client-map-fallback" />}>
-                <DakarMiniMap
-                  className="client-hero-map-canvas"
-                  points={heroPoints.map((p) => ({ ...p, selected: p.data === heroZone }))}
-                  onSelect={setHeroZone}
-                />
-              </Suspense>
-            ) : (
-              <div className="client-hero-map-canvas client-map-fallback" />
-            )}
-            {heroZone ? (
-              <div className="client-hero-map-panel">
-                <div className="client-hero-map-panel-head"><MapPin size={14} />{heroZone.name}</div>
-                <div className="client-hero-map-panel-row"><Tag size={13} />Tarif : <b>{fcfa(heroZone.fee)}</b></div>
-                <div className="client-hero-map-panel-row"><Navigation size={13} />Suivi GPS en direct jusqu’à la remise</div>
-                <button type="button" className="btn primary small" onClick={onOrder}>Commander vers {heroZone.name} <ArrowRight size={14} /></button>
-              </div>
-            ) : (
-              <p className="client-hero-map-hint">Cliquez sur un repère pour voir le tarif de la zone</p>
-            )}
+          <div className="client-hero-actions">
+            <button type="button" className="btn primary" onClick={onOrder}>Envoyer un colis <ArrowRight size={18} /></button>
+            <button type="button" className="btn ghost" onClick={onTrack}>Suivre un colis</button>
           </div>
         </div>
 
@@ -217,24 +156,14 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
           </button>
         </div>
 
-        <section className="client-seo-block client-how" aria-labelledby="how-title">
-          <div className="client-how-list">
-            <h2 id="how-title">Comment ça marche</h2>
-            <ol className="client-steps-v2">
-              <li><span>01</span><div><b>Vous commandez en ligne</b><p>Point d’enlèvement, adresse de livraison et quartier : le prix s’affiche tout de suite.</p></div></li>
-              <li><span>02</span><div><b>Un livreur proche prend la course</b><p>Le livreur disponible le plus proche récupère votre colis.</p></div></li>
-              <li><span>03</span><div><b>Vous suivez en direct</b><p>Chaque étape et la position du livreur, jusqu’à la remise du colis, avec un reçu.</p></div></li>
-            </ol>
-            <button type="button" className="client-text-link" onClick={onOrder}>Préparer ma livraison <ArrowRight size={16} /></button>
-          </div>
-          <div className="client-how-preview" aria-hidden="true">
-            <div className="client-phone-mockup">
-              <div className="client-phone-notch" />
-              <div className="client-phone-screen client-phone-screenshot">
-                <img src="/apercu-suivi.webp" alt="Capture d’écran de la page de suivi Nio Far Logistic" loading="lazy" />
-              </div>
-            </div>
-          </div>
+        <section className="client-seo-block" aria-labelledby="how-title">
+          <h2 id="how-title">Comment ça marche</h2>
+          <ol className="client-steps-v2">
+            <li><span>01</span><div><b>Vous commandez en ligne</b><p>Point d’enlèvement, adresse de livraison et quartier : le prix s’affiche tout de suite.</p></div></li>
+            <li><span>02</span><div><b>Un livreur proche prend la course</b><p>Le livreur disponible le plus proche récupère votre colis.</p></div></li>
+            <li><span>03</span><div><b>Vous suivez en direct</b><p>Chaque étape et la position du livreur, jusqu’à la remise du colis, avec un reçu.</p></div></li>
+          </ol>
+          <button type="button" className="client-text-link" onClick={onOrder}>Préparer ma livraison <ArrowRight size={16} /></button>
         </section>
 
         {activeZones.length > 0 && (
