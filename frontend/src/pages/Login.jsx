@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, CheckCircle2, Eye, EyeOff, Headset, LockKeyhole, MapPin, Menu, Package, Search, ShieldCheck, Sparkles, UserRound, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, Camera, Eye, EyeOff, Headset, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
 import { api, setToken, clearToken, DEMO } from '../api';
 import { ErrorNote, Field, useLoad } from '../ui';
 
@@ -22,7 +22,9 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
   const [professionalOpen, setProfessionalOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [zones] = useLoad('/delivery-zones/');
+  const [company] = useLoad('/public/company/');
   const activeZones = (zones || []).filter((z) => z.is_active).sort((a, b) => a.fee - b.fee || a.name.localeCompare(b.name, 'fr'));
+  const cheapest = activeZones[0]?.fee;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -107,16 +109,32 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
       </header>
 
       <section className="client-home-content">
+        <div className="client-home-heading">
+          <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
+          <h1>Livraison de colis à Dakar.<br /><span className="accent">Suivie en direct.</span></h1>
+          <p>Envoyez un colis en quelques étapes{cheapest != null ? <> dès <b>{fcfa(cheapest)}</b></> : null}, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
+          <div className="client-badges" aria-hidden="true">
+            <span className="client-badge"><Navigation size={13} />Suivi GPS en direct</span>
+            <span className="client-badge"><ShieldCheck size={13} />Livreurs vérifiés</span>
+            <span className="client-badge"><Wallet size={13} />Wave · Orange Money · Espèces</span>
+          </div>
+          <div className="client-hero-actions">
+            <button type="button" className="btn primary" onClick={onOrder}>Envoyer un colis <ArrowRight size={18} /></button>
+            <button type="button" className="btn ghost" onClick={onTrack}>Suivre un colis</button>
+          </div>
+        </div>
+
         <button className="client-location" type="button" onClick={onOrder}>
           <span className="client-location-icon"><MapPin size={19} /></span>
           <span><small>VOTRE ZONE</small><b>Dakar, Sénégal</b></span>
           <ArrowRight size={17} />
         </button>
 
-        <div className="client-home-heading">
-          <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
-          <h1>Livraison de colis à Dakar</h1>
-          <p>Envoyez un colis en quelques étapes, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
+        <div className="client-stats-row" role="list" aria-label="Pourquoi choisir Nio Far">
+          <div className="client-stat" role="listitem"><Tag size={16} /><div><b>{cheapest != null ? fcfa(cheapest) : 'Tarif clair'}</b><span>Prix affiché avant validation, selon votre quartier</span></div></div>
+          <div className="client-stat" role="listitem"><Navigation size={16} /><div><b>Suivi en direct</b><span>Chaque étape, position du livreur en temps réel</span></div></div>
+          <div className="client-stat" role="listitem"><Camera size={16} /><div><b>Photo & code</b><span>Preuve de remise sécurisée à destination</span></div></div>
+          <div className="client-stat" role="listitem"><Wallet size={16} /><div><b>3 moyens de paiement</b><span>Wave, Orange Money ou espèces à la livraison</span></div></div>
         </div>
 
         <div className="client-services" aria-label="Services">
@@ -138,29 +156,38 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
           </button>
         </div>
 
-        <section className="client-dispatch-card">
-          <div className="client-dispatch-art" aria-hidden="true"><span><MapPin size={22} /></span><i /><span><Package size={20} /></span></div>
-          <div><span className="client-eyebrow">SIMPLE ET SUIVI</span><h2>Un livreur proche de vous.</h2><p>Le point GPS d’enlèvement aide le système à proposer la course au livreur disponible le plus proche.</p></div>
-          <button type="button" className="client-text-link" onClick={onOrder}>Préparer ma livraison <ArrowRight size={16} /></button>
-        </section>
-
-        <div className="client-trust"><CheckCircle2 size={17} /><span>Suivez chaque étape et gardez votre numéro de commande pour retrouver votre colis.</span></div>
-
-        <section className="client-seo-block" aria-labelledby="how-title">
-          <h2 id="how-title">Comment ça marche</h2>
-          <ol className="client-steps">
-            <li><b>Vous commandez en ligne</b><span>Point d’enlèvement, adresse de livraison et quartier : le prix s’affiche tout de suite.</span></li>
-            <li><b>Un livreur proche prend la course</b><span>Le livreur disponible le plus proche récupère votre colis.</span></li>
-            <li><b>Vous suivez en direct</b><span>Chaque étape et la position du livreur, jusqu’à la remise du colis, avec un reçu.</span></li>
-          </ol>
+        <section className="client-seo-block client-how" aria-labelledby="how-title">
+          <div className="client-how-list">
+            <h2 id="how-title">Comment ça marche</h2>
+            <ol className="client-steps-v2">
+              <li><span>01</span><div><b>Vous commandez en ligne</b><p>Point d’enlèvement, adresse de livraison et quartier : le prix s’affiche tout de suite.</p></div></li>
+              <li><span>02</span><div><b>Un livreur proche prend la course</b><p>Le livreur disponible le plus proche récupère votre colis.</p></div></li>
+              <li><span>03</span><div><b>Vous suivez en direct</b><p>Chaque étape et la position du livreur, jusqu’à la remise du colis, avec un reçu.</p></div></li>
+            </ol>
+            <button type="button" className="client-text-link" onClick={onOrder}>Préparer ma livraison <ArrowRight size={16} /></button>
+          </div>
+          <div className="client-how-preview" aria-hidden="true">
+            <div className="client-phone-mockup">
+              <div className="client-phone-notch" />
+              <div className="client-phone-screen">
+                <span className="client-phone-eyebrow">APERÇU DE L’APPLICATION</span>
+                <div className="client-phone-card">
+                  <div className="client-phone-card-head"><span>Commande</span><b className="client-phone-badge">En route</b></div>
+                  <div className="client-phone-rail"><i className="on" /><i className="on" /><i /></div>
+                  <small>Récupéré</small>
+                  <p><Navigation size={13} />Livreur à 1,2 km · ~6 min</p>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         {activeZones.length > 0 && (
           <section className="client-seo-block" aria-labelledby="zones-title">
             <h2 id="zones-title">Zones desservies et tarifs</h2>
-            <ul className="client-zone-list">
-              {activeZones.map((z) => <li key={z.id}><span>{z.name}</span><b>{fcfa(z.fee)}</b></li>)}
-            </ul>
+            <div className="client-zone-grid">
+              {activeZones.map((z, i) => <div className={'client-zone-card' + (i === 0 ? ' cheapest' : '')} key={z.id}><span>{z.name}</span><b>{fcfa(z.fee)}</b></div>)}
+            </div>
             <button type="button" className="client-text-link" onClick={onOrder}>Commander une livraison <ArrowRight size={16} /></button>
           </section>
         )}
@@ -172,6 +199,14 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
           </div>
           <a className="client-text-link client-faq-more" href="/faq/">Toutes les questions fréquentes <ArrowRight size={16} /></a>
         </section>
+
+        {company && (company.phone || company.email || company.address) && (
+          <section className="client-contact-strip" aria-label="Nous contacter">
+            {company.phone && <a href={'tel:' + company.phone}><Phone size={16} /><div><small>TÉLÉPHONE</small><b>{company.phone}</b></div></a>}
+            {company.email && <a href={'mailto:' + company.email}><Mail size={16} /><div><small>E-MAIL</small><b>{company.email}</b></div></a>}
+            {company.address && <span><MapPin size={16} /><div><small>LOCALISATION</small><b>{company.address}</b></div></span>}
+          </section>
+        )}
       </section>
 
       <nav className="client-bottom-nav" aria-label="Navigation client">

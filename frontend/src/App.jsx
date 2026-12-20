@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { LayoutGrid, Package, ArrowRightLeft, Users, QrCode, ScrollText, LogOut, Truck, Sparkles, MapPin, Banknote, BarChart3, Wallet, FileText } from 'lucide-react';
 import { api, token, clearToken, DEMO } from './api';
 import { ToastProvider, Avatar, BrandWatermark, userName, useLoad } from './ui';
+import InstallPrompt from './InstallPrompt';
 import Login from './pages/Login';
 const Register = lazy(() => import('./pages/Register'));
 const Tracking = lazy(() => import('./pages/Tracking'));
@@ -136,6 +137,7 @@ export default function App() {
   if (!ready) return null;
   return (
     <ToastProvider>
+      {!DEMO && <InstallPrompt />}
       <Suspense fallback={<div className="page-loading" role="status" aria-label="Chargement" />}>
       {!me ? publicPage === 'tracking' ? <Tracking onBack={() => { const url = new URL(location.href); url.searchParams.delete('suivi'); history.replaceState({}, '', url); setPublicPage('login'); }} />
         : publicPage === 'assistant' ? <Assistant isPublic onBack={backHome} />
