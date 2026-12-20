@@ -1,9 +1,17 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ArrowLeft, ArrowRight, Bike, BriefcaseBusiness, Camera, Eye, EyeOff, Headset, LockKeyhole, Mail, MapPin, Menu, Navigation, Package, Phone, Search, ShieldCheck, Sparkles, Tag, UserRound, Wallet, X } from 'lucide-react';
 import { api, setToken, clearToken, DEMO } from '../api';
 import { ErrorNote, Field, useLoad } from '../ui';
 
+const DakarMiniMap = lazy(() => import('../DakarMiniMap'));
+
 const fcfa = (n) => Number(n).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' F';
+
+// Quartiers de Dakar : trajet d'exemple pour illustrer le suivi en direct (carte décorative, pas une commande réelle).
+const PLATEAU = [14.6708, -17.4316];
+const ALMADIES = [14.7461, -17.5125];
+const HERO_ROUTE = [{ coords: PLATEAU, color: '#0e5e4a' }, { coords: ALMADIES, color: '#18764f' }];
+const PHONE_POINT = [{ coords: ALMADIES, color: '#18764f' }];
 
 const FAQ = [
   ['Combien coûte une livraison à Dakar ?', 'Le prix dépend du quartier de livraison. Il s’affiche avant que vous validiez la commande, sans surprise.'],
@@ -109,18 +117,28 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
       </header>
 
       <section className="client-home-content">
-        <div className="client-home-heading">
-          <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
-          <h1>Livraison de colis à Dakar.<br /><span className="accent">Suivie en direct.</span></h1>
-          <p>Envoyez un colis en quelques étapes{cheapest != null ? <> dès <b>{fcfa(cheapest)}</b></> : null}, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
-          <div className="client-badges" aria-hidden="true">
-            <span className="client-badge"><Navigation size={13} />Suivi GPS en direct</span>
-            <span className="client-badge"><ShieldCheck size={13} />Livreurs vérifiés</span>
-            <span className="client-badge"><Wallet size={13} />Wave · Orange Money · Espèces</span>
+        <div className="client-hero">
+          <div className="client-home-heading">
+            <span className="client-eyebrow">NIO FAR · LIVRAISON À DAKAR</span>
+            <h1>Livraison de colis à Dakar.<br /><span className="accent">Suivie en direct.</span></h1>
+            <p>Envoyez un colis en quelques étapes{cheapest != null ? <> dès <b>{fcfa(cheapest)}</b></> : null}, payez par Wave, Orange Money ou à la livraison, et suivez son trajet en direct jusqu’à sa destination.</p>
+            <div className="client-badges" aria-hidden="true">
+              <span className="client-badge"><Navigation size={13} />Suivi GPS en direct</span>
+              <span className="client-badge"><ShieldCheck size={13} />Livreurs vérifiés</span>
+              <span className="client-badge"><Wallet size={13} />Wave · Orange Money · Espèces</span>
+            </div>
+            <div className="client-hero-actions">
+              <button type="button" className="btn primary" onClick={onOrder}>Envoyer un colis <ArrowRight size={18} /></button>
+              <button type="button" className="btn ghost" onClick={onTrack}>Suivre un colis</button>
+            </div>
           </div>
-          <div className="client-hero-actions">
-            <button type="button" className="btn primary" onClick={onOrder}>Envoyer un colis <ArrowRight size={18} /></button>
-            <button type="button" className="btn ghost" onClick={onTrack}>Suivre un colis</button>
+
+          <div className="client-hero-map" aria-hidden="true">
+            <div className="client-hero-map-head"><span className="client-hero-map-live"><i />DISPATCH · DAKAR</span></div>
+            <Suspense fallback={<div className="client-hero-map-canvas client-map-fallback" />}>
+              <DakarMiniMap className="client-hero-map-canvas" points={HERO_ROUTE} />
+            </Suspense>
+            <div className="client-hero-map-route"><span>Exemple : Plateau → Almadies</span><b>Suivi GPS en direct</b></div>
           </div>
         </div>
 
@@ -170,6 +188,9 @@ export default function Login({ onDone, onTrack, onRegister, onAssistant, onOrde
             <div className="client-phone-mockup">
               <div className="client-phone-notch" />
               <div className="client-phone-screen">
+                <Suspense fallback={<div className="client-phone-map client-map-fallback" />}>
+                  <DakarMiniMap className="client-phone-map" points={PHONE_POINT} zoom={14} />
+                </Suspense>
                 <span className="client-phone-eyebrow">APERÇU DE L’APPLICATION</span>
                 <div className="client-phone-card">
                   <div className="client-phone-card-head"><span>Commande</span><b className="client-phone-badge">En route</b></div>
