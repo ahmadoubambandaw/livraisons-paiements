@@ -49,7 +49,7 @@ def _photon_place(feature):
     street = ' '.join(p for p in (props.get('housenumber'), props.get('street')) if p)
     label = _unique([street or props.get('name'), props.get('name'), props.get('district'),
                      props.get('city'), props.get('state'), props.get('country')])
-    return {'label': label, 'latitude': coords[1], 'longitude': coords[0]} if label else None
+    return {'label': label, 'name': props.get('name'), 'latitude': coords[1], 'longitude': coords[0]} if label else None
 
 
 def _nominatim_place(item):
@@ -62,7 +62,7 @@ def _nominatim_place(item):
     label = _unique([item.get('name') or street, a.get('neighbourhood') or a.get('suburb'),
                      a.get('city') or a.get('town') or a.get('village'), a.get('country')]) \
         or item.get('display_name')
-    return {'label': label, 'latitude': latitude, 'longitude': longitude} if label else None
+    return {'label': label, 'name': item.get('name'), 'latitude': latitude, 'longitude': longitude} if label else None
 
 
 def _first_working(attempts):
@@ -74,15 +74,19 @@ def _first_working(attempts):
     raise GeocodingUnavailable()
 
 
-def search(query):
+def search(query, lat=None, lon=None):
     query = query.strip()[:200]
-    key = 'geo:s:' + hashlib.sha1(query.lower().encode('utf-8')).hexdigest()
+    # Biais de proximité (ex. position du livreur/client) : affine le classement sans filtrer les résultats.
+    # Arrondi à ~1 km pour que les requêtes voisines partagent le cache, sauf le centre par défaut (déjà en cache).
+    bias = (round(lat, 2), round(lon, 2)) if lat is not None and lon is not None else DAKAR
+    bucket = '' if bias == DAKAR else f':{bias[0]}:{bias[1]}'
+    key = 'geo:s:' + hashlib.sha1((query.lower() + bucket).encode('utf-8')).hexdigest()
     cached = cache.get(key)
     if cached is not None:
         return cached
 
     def photon():
-        params = urlencode({'q': query, 'limit': 15, 'lang': 'fr', 'lat': DAKAR[0], 'lon': DAKAR[1]})
+        params = urlencode({'q': query, 'limit': 15, 'lang': 'fr', 'lat': bias[0], 'lon': bias[1]})
         return [p for p in map(_photon_place, _get(f'{PHOTON_URL}/api/?{params}')['features']) if p]
 
     def nominatim():

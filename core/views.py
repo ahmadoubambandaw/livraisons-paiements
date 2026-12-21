@@ -158,7 +158,8 @@ class HealthView(APIView):
 
 
 class GeocodeView(APIView):
-    """Adresses pour le formulaire de commande : ?q=texte (recherche) ou ?lat=&lon= (adresse d'un point)."""
+    """Adresses pour le formulaire de commande : ?q=texte (recherche, +lat/lon en biais de proximité
+    facultatif, ex. nom d'enseigne proche du client) ou ?lat=&lon= (adresse d'un point)."""
     permission_classes = [AllowAny]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'geocoding'
@@ -170,7 +171,12 @@ class GeocodeView(APIView):
             if query:
                 if len(query) < 2:
                     return Response({'results': []})
-                return Response({'results': geocoding.search(query)})
+                try:
+                    bias_lat = float(request.query_params['lat'])
+                    bias_lon = float(request.query_params['lon'])
+                except (KeyError, ValueError):
+                    bias_lat = bias_lon = None
+                return Response({'results': geocoding.search(query, bias_lat, bias_lon)})
             try:
                 latitude = float(request.query_params['lat'])
                 longitude = float(request.query_params['lon'])

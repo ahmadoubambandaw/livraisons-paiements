@@ -21,7 +21,7 @@ function toPlace(feature) {
   const [longitude, latitude] = feature.geometry?.coordinates || [];
   const label = formatAddress(feature.properties || {});
   if (!label || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
-  return { label, latitude, longitude };
+  return { label, name: feature.properties?.name || null, latitude, longitude };
 }
 
 const isAbort = (error, signal) => error?.name === 'AbortError' || signal?.aborted;
@@ -45,16 +45,22 @@ async function fromServer(params) {
   return api('/geocode/?' + new URLSearchParams(params).toString());
 }
 
-export async function searchAddresses(query, signal) {
+/* near : { latitude, longitude } facultatif, ex. position du client, pour faire remonter
+   les lieux (enseignes...) proches sans jamais exclure le reste du pays. */
+export async function searchAddresses(query, signal, near) {
+  const bias = near && Number.isFinite(near.latitude) && Number.isFinite(near.longitude) ? near : null;
   try {
-    const data = await fromServer({ q: query });
+    const params = { q: query };
+    if (bias) { params.lat = String(bias.latitude); params.lon = String(bias.longitude); }
+    const data = await fromServer(params);
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     return data.results || [];
   } catch (error) {
     if (isAbort(error, signal)) throw error;
   }
   const params = new URLSearchParams({
-    q: query, limit: '15', lang: 'fr', lat: String(DAKAR.latitude), lon: String(DAKAR.longitude),
+    q: query, limit: '15', lang: 'fr',
+    lat: String(bias?.latitude ?? DAKAR.latitude), lon: String(bias?.longitude ?? DAKAR.longitude),
   });
   return (await photon('/api/?' + params.toString(), signal)).map(toPlace).filter(Boolean);
 }

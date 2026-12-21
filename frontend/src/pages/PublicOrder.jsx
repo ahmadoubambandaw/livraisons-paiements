@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, MapPinned, PackageCheck, Send } from 'luc
 import { api } from '../api';
 import { ErrorNote, Field, money, useLoad } from '../ui';
 import AddressPicker from '../AddressPicker';
+import PlacePicker from '../PlacePicker';
 import { rememberTracking } from '../trackingSession';
 import { hasCircle, zoneForPoint } from '../zones';
 
@@ -154,7 +155,18 @@ export default function PublicOrder({ onBack }) {
             </ol>
             {step === 0 && <fieldset ref={activeFields}>
               <legend>Point d’enlèvement</legend>
-              <Field label="Nom de la boutique ou de l’expéditeur"><input required maxLength={150} value={form.pickup_name} onChange={set('pickup_name')} /></Field>
+              <PlacePicker
+                id="pickup-place"
+                label="Nom de la boutique ou de l’expéditeur"
+                hint="Tapez le nom d’une enseigne connue : les suggestions proches de vous remplissent aussi l’adresse et la carte."
+                name={form.pickup_name}
+                onName={setValue('pickup_name')}
+                onPick={({ address, latitude, longitude }) => {
+                  setValue('pickup_address')(address);
+                  setPickup({ latitude, longitude });
+                  setError('');
+                }}
+              />
               <Field label="Téléphone de l’expéditeur"><input required type="tel" inputMode="tel" autoComplete="tel" value={form.pickup_phone} onChange={set('pickup_phone')} /></Field>
               <AddressPicker
                 id="pickup-address"
