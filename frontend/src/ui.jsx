@@ -15,6 +15,23 @@ export const timeAgo = (d) => {
 export const userName = (u) => (u ? [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username : '—');
 export const initials = (u) => userName(u).split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 
+/* Lien Google Maps : coordonnées GPS exactes si on les a, sinon l'adresse saisie. */
+export const mapsUrl = (latitude, longitude, address) => (
+  latitude != null && longitude != null
+    ? `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`
+);
+export function MapLink({ latitude, longitude, address, children }) {
+  const hasPoint = latitude != null && longitude != null;
+  if (!hasPoint && !address) return null;
+  return (
+    <a className="maps-link" href={mapsUrl(latitude, longitude, address)} target="_blank" rel="noreferrer">
+      {children || 'Voir sur Google Maps'}
+      {hasPoint && <small>{Number(latitude).toFixed(6)}, {Number(longitude).toFixed(6)}</small>}
+    </a>
+  );
+}
+
 export const LABELS = {
   pending: 'En attente', confirmed: 'Payée', matched: 'Rapprochée', to_check: 'À vérifier',
   unidentified: 'Non identifiée', failed: 'Échec', refunded: 'Remboursée', created: 'Créée',

@@ -3,7 +3,7 @@ import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, 
 import QRCode from 'qrcode';
 import AppAlerts from '../AppAlerts';
 import { api } from '../api';
-import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS } from '../ui';
+import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS, MapLink, mapsUrl } from '../ui';
 
 const NEXT = { assigned: ['picked_up', "J'ai récupéré le colis"], picked_up: ['on_the_way', 'Je pars livrer'], on_the_way: ['delivered', 'Colis remis au client'] };
 
@@ -173,19 +173,20 @@ function Mission({ o, onSheet, step, onRefuse, onPay }) {
   const next = NEXT[o.delivery_status];
   const closed = ['delivered', 'failed', 'cancelled'].includes(o.delivery_status);
   const paid = o.payment_status === 'confirmed';
-  const pickupUrl = o.pickup_latitude != null && o.pickup_longitude != null
-    ? `https://www.google.com/maps/search/?api=1&query=${o.pickup_latitude},${o.pickup_longitude}`
-    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.pickup_address || '')}`;
+  const pickupUrl = mapsUrl(o.pickup_latitude, o.pickup_longitude, o.pickup_address);
+  const dropoffUrl = mapsUrl(o.dropoff_latitude, o.dropoff_longitude, o.customer_address);
   return (
     <article className={'mission' + (closed ? ' closed' : '')}>
       {!closed && <div className="mission-eta"><b>{next ? NEXT_HINT[o.delivery_status] : 'Mission en cours'}</b><span>#{o.id} · {LABELS[o.delivery_status]}</span></div>}
       {o.pickup_address && <div className="mission-client mission-pickup">
         <Avatar u={{ first_name: o.pickup_name }} size={40} />
-        <div><small>POINT D’ENLÈVEMENT</small><b>{o.pickup_name}</b><span>{o.pickup_address}</span>{o.pickup_phone && <a href={'tel:' + o.pickup_phone}>{o.pickup_phone}</a>}</div>
+        <div><small>POINT D’ENLÈVEMENT</small><b>{o.pickup_name}</b><span>{o.pickup_address}</span>{o.pickup_phone && <a href={'tel:' + o.pickup_phone}>{o.pickup_phone}</a>}
+          <MapLink latitude={o.pickup_latitude} longitude={o.pickup_longitude} address={o.pickup_address} /></div>
       </div>}
       <div className="mission-client">
         <Avatar u={{ first_name: o.customer_name }} size={44} />
-        <div><b>{o.customer_name}</b><span>{o.customer_address}</span></div>
+        <div><b>{o.customer_name}</b><span>{o.customer_address}</span>
+          <MapLink latitude={o.dropoff_latitude} longitude={o.dropoff_longitude} address={o.customer_address} /></div>
       </div>
       <div className={'mission-pay' + (paid ? ' ok' : '')}>
         <span>{paid ? 'Livraison payée' : o.payment_choice === 'online' ? 'Paiement en ligne en attente' : 'À faire payer'}</span><b className="amount">{money(o.amount)}</b>
@@ -198,7 +199,7 @@ function Mission({ o, onSheet, step, onRefuse, onPay }) {
         <div className="mission-links">
           <a className="btn ghost" href={'tel:' + o.customer_phone}><Phone size={18} />Appeler</a>
           {o.pickup_address && <a className="btn ghost" href={pickupUrl} target="_blank" rel="noreferrer"><MapPin size={18} />Point d’enlèvement</a>}
-          <a className="btn ghost" href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(o.customer_address)} target="_blank" rel="noreferrer"><MapPin size={18} />Itinéraire</a>
+          <a className="btn ghost" href={dropoffUrl} target="_blank" rel="noreferrer"><MapPin size={18} />Itinéraire</a>
         </div>
         {next && <button className="btn primary big" onClick={() => (next[0] === 'delivered' ? onSheet('delivered', o) : step(o, next[0]))}>{next[1]}</button>}
         <div className="mission-more">
@@ -378,13 +379,11 @@ export default function Driver({ me }) {
       <AppAlerts role="driver" />
       {offers.map((offer) => {
         const o = offer.order;
-        const pickup = o.pickup_latitude != null && o.pickup_longitude != null
-          ? `${o.pickup_latitude},${o.pickup_longitude}` : o.pickup_address;
         return <article className="driver-offer" key={offer.id}>
           <div className="driver-offer-head"><Tag tone="dark">Nouvelle proposition</Tag><span>Réponse avant {new Date(offer.expires_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</span></div>
           <h2>Commande #{o.id} · {money(o.amount)}</h2>
-          <p><b>Enlèvement · {o.pickup_name}</b><br />{o.pickup_address}</p>
-          <p><b>Livraison · {o.customer_name}</b><br />{o.customer_address}</p>
+          <p><b>Enlèvement · {o.pickup_name}</b><br />{o.pickup_address}<MapLink latitude={o.pickup_latitude} longitude={o.pickup_longitude} address={o.pickup_address} /></p>
+          <p><b>Livraison · {o.customer_name}</b><br />{o.customer_address}<MapLink latitude={o.dropoff_latitude} longitude={o.dropoff_longitude} address={o.customer_address} /></p>
           <p className="driver-offer-items">{o.items_description}</p>{o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
           <div className="driver-offer-actions">
             <button className="btn ghost" onClick={() => respondToOffer(offer, false)} disabled={offerBusy === offer.id}>Refuser</button>
@@ -402,8 +401,8 @@ export default function Driver({ me }) {
             <article className="driver-offer driver-pool-card" key={o.id}>
               <div className="driver-offer-head"><Tag tone="dark">{o.delivery_zone || 'Course'}</Tag><span>à {String(o.distance_km).replace('.', ',')} km</span></div>
               <h2>Commande #{o.id} · {money(o.amount)}</h2>
-              <p><b>Enlèvement · {o.pickup_name}</b><br />{o.pickup_address}</p>
-              <p><b>Livraison</b><br />{o.customer_address}</p>
+              <p><b>Enlèvement · {o.pickup_name}</b><br />{o.pickup_address}<MapLink latitude={o.pickup_latitude} longitude={o.pickup_longitude} address={o.pickup_address} /></p>
+              <p><b>Livraison</b><br />{o.customer_address}<MapLink latitude={o.dropoff_latitude} longitude={o.dropoff_longitude} address={o.customer_address} /></p>
               <p className="driver-offer-items">{o.items_description}</p>{o.items_photo && <a className="order-items-photo" href={o.items_photo} target="_blank" rel="noreferrer"><img src={o.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
               <div className="driver-offer-actions">
                 <button className="btn primary" onClick={() => takeOrder(o)} disabled={takeBusy !== null}>{takeBusy === o.id ? 'Envoi…' : pool.tour ? 'Ajouter à ma tournée' : 'Prendre la course'}</button>

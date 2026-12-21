@@ -54,7 +54,7 @@ export async function searchAddresses(query, signal) {
     if (isAbort(error, signal)) throw error;
   }
   const params = new URLSearchParams({
-    q: query, limit: '5', lang: 'fr', lat: String(DAKAR.latitude), lon: String(DAKAR.longitude),
+    q: query, limit: '15', lang: 'fr', lat: String(DAKAR.latitude), lon: String(DAKAR.longitude),
   });
   return (await photon('/api/?' + params.toString(), signal)).map(toPlace).filter(Boolean);
 }

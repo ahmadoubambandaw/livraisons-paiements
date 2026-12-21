@@ -82,11 +82,11 @@ def search(query):
         return cached
 
     def photon():
-        params = urlencode({'q': query, 'limit': 5, 'lang': 'fr', 'lat': DAKAR[0], 'lon': DAKAR[1]})
+        params = urlencode({'q': query, 'limit': 15, 'lang': 'fr', 'lat': DAKAR[0], 'lon': DAKAR[1]})
         return [p for p in map(_photon_place, _get(f'{PHOTON_URL}/api/?{params}')['features']) if p]
 
     def nominatim():
-        params = urlencode({'q': query, 'format': 'jsonv2', 'addressdetails': 1, 'limit': 5,
+        params = urlencode({'q': query, 'format': 'jsonv2', 'addressdetails': 1, 'limit': 15,
                             'accept-language': 'fr', 'countrycodes': 'sn'})
         return [p for p in map(_nominatim_place, _get(f'{NOMINATIM_URL}/search?{params}')) if p]
 

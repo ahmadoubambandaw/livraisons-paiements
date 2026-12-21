@@ -3,7 +3,7 @@ import { Plus, Search, Phone, MapPin, Package, UserRoundCheck, MessageCircle, Al
 import { api, downloadFile } from '../api';
 import AddressPicker from '../AddressPicker';
 import { zoneForPoint } from '../zones';
-import { useLoad, useToast, money, dateTime, userName, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, LABELS, Avatar, Steps, PageHead } from '../ui';
+import { useLoad, useToast, money, dateTime, userName, Badge, Rail, Chips, Drawer, Field, Empty, Skeleton, ErrorNote, LABELS, Avatar, Steps, PageHead, MapLink } from '../ui';
 
 function ReceiptButton({ id }) {
   const [busy, setBusy] = useState(false);
@@ -177,14 +177,16 @@ function OrderDetail({ order, onClose, drivers, byId, txs, accounts, allOrders, 
       <div className="detail">
         <section className="sheet">
           {order.pickup_address && <div className="spot"><span className="spot-ico"><MapPin size={20} /></span>
-            <div><b>Point d’enlèvement · {order.pickup_name}</b><span>{order.pickup_address}</span><a href={'tel:' + order.pickup_phone}>{order.pickup_phone}</a></div></div>}
+            <div><b>Point d’enlèvement · {order.pickup_name}</b><span>{order.pickup_address}</span><a href={'tel:' + order.pickup_phone}>{order.pickup_phone}</a>
+              <MapLink latitude={order.pickup_latitude} longitude={order.pickup_longitude} address={order.pickup_address} /></div></div>}
           <div className="sheet-head"><Badge s={order.delivery_status} /><Badge s={order.payment_status} /></div>
           <div className="who">
             <Avatar u={{ first_name: c.name }} size={46} />
             <div><b>{c.name}</b><a href={'tel:' + c.phone}>{c.phone}</a></div>
           </div>
           <div className="spot"><span className="spot-ico"><MapPin size={20} /></span>
-            <div><b>Point de livraison</b><span>{c.address}</span></div></div>
+            <div><b>Point de livraison</b><span>{c.address}</span>
+              <MapLink latitude={order.dropoff_latitude ?? c.latitude} longitude={order.dropoff_longitude ?? c.longitude} address={c.address} /></div></div>
           {order.items_description && <div className="note"><Package size={15} />{order.items_description}</div>}
           {order.items_photo && <a className="order-items-photo" href={order.items_photo} target="_blank" rel="noreferrer"><img src={order.items_photo} alt="Photo du colis" /><span>Photo du colis</span></a>}
           {order.delivery_status === 'assigned' && <p className={order.pickup_overdue ? 'notice check pickup-overdue' : 'notice'}>

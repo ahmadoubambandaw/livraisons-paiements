@@ -168,7 +168,7 @@ class GeocodeView(APIView):
         query = request.query_params.get('q', '').strip()
         try:
             if query:
-                if len(query) < 3:
+                if len(query) < 2:
                     return Response({'results': []})
                 return Response({'results': geocoding.search(query)})
             try:
@@ -702,7 +702,11 @@ class DriverOpenOrdersView(APIView):
             'items_photo': order.items_photo.url if order.items_photo else None,
             'pickup_name': order.pickup_name,
             'pickup_address': order.pickup_address,
+            'pickup_latitude': order.pickup_latitude,
+            'pickup_longitude': order.pickup_longitude,
             'customer_address': order.customer.address,
+            'dropoff_latitude': order.dropoff_latitude,
+            'dropoff_longitude': order.dropoff_longitude,
             'distance_km': round(dispatch.distance_to(driver, order), 1),
             'created_at': order.created_at,
         } for order in orders]})

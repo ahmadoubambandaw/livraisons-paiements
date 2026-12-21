@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Field } from './ui';
+import { Field, MapLink } from './ui';
 import MapPicker from './MapPicker';
 import { reverseGeocode, searchAddresses } from './geocoding';
 
@@ -17,7 +17,7 @@ export default function AddressPicker({ id, label, mapLabel, address, onAddress,
 
   useEffect(() => {
     const query = address.trim();
-    if (picked || query.length < 3) {
+    if (picked || query.length < 2) {
       setSuggestions([]);
       setSearching(false);
       return undefined;
@@ -91,6 +91,7 @@ export default function AddressPicker({ id, label, mapLabel, address, onAddress,
         </div>
         {searching && <span className="hint" role="status">Recherche d’adresses…</span>}
         {error && <span className="pickup-address-error" role="alert">{error}</span>}
+        {point && <MapLink latitude={point.latitude} longitude={point.longitude} address={address} />}
       </Field>
       <MapPicker label={mapLabel} value={point} onChange={fromMap} zones={zones} highlight={highlight} />
     </>
