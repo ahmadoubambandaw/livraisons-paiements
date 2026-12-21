@@ -6,6 +6,7 @@ import MapPicker from '../MapPicker';
 import { hasCircle, distanceKm } from '../zones';
 
 const EMPTY = { name: '', fee: '2000', is_active: true, center: null, radius_km: '' };
+const MIN_FEE = 500;
 
 // Une zone B est une « sous-zone » d'une zone A si son centre tombe dans le cercle de A
 // avec un rayon plus petit : d'après la règle du serveur, B l'emporterait sur A pour ce point.
@@ -106,7 +107,7 @@ export default function DeliveryZones() {
       </PageHead>
       <section className="panel">
         <div className="section-kicker">Calcul du paiement QR</div>
-        <p className="muted">Saisissez les zones desservies et leur frais de livraison (minimum 2 000 FCFA). Le client paie par QR uniquement ce tarif ; le prix du colis n’est pas ajouté. Chaque commande conserve le tarif appliqué lors de sa création.</p>
+        <p className="muted">Saisissez les zones desservies et leur frais de livraison (minimum {money(MIN_FEE)}). Le client paie par QR uniquement ce tarif ; le prix du colis n’est pas ajouté. Chaque commande conserve le tarif appliqué lors de sa création.</p>
       </section>
       <ErrorNote>{loadError || error}</ErrorNote>
       {editing !== null && (
@@ -115,8 +116,8 @@ export default function DeliveryZones() {
             <legend>{editing ? 'Modifier la zone' : subzoneOf ? `Nouvelle sous-zone dans « ${subzoneOf.name} »` : 'Nouvelle zone'}</legend>
             {subzoneOf && <p className="muted">Cette sous-zone aura son propre tarif, propre à ce quartier précis. Le tarif de « {subzoneOf.name} » ne change pas.</p>}
             <Field label="Nom de la zone"><input required maxLength={120} value={form.name} onChange={set('name')} placeholder="Ex. Dakar Plateau" /></Field>
-            <Field label="Frais de livraison (FCFA)" hint="Le minimum accepté est 2 000 FCFA.">
-              <input required type="number" min="2000" step="1" inputMode="numeric" value={form.fee} onChange={set('fee')} />
+            <Field label="Frais de livraison (FCFA)" hint={`Le minimum accepté est ${money(MIN_FEE)}.`}>
+              <input required type="number" min={MIN_FEE} step="1" inputMode="numeric" value={form.fee} onChange={set('fee')} />
             </Field>
             <div className="zone-map-fields">
               <MapPicker

@@ -190,7 +190,7 @@ def resolve_delivery_zone(chosen, latitude, longitude):
 
 
 class DeliveryZoneSerializer(serializers.ModelSerializer):
-    fee = serializers.IntegerField(min_value=2000)
+    fee = serializers.IntegerField(min_value=500)
     center_latitude = serializers.FloatField(min_value=-90, max_value=90, required=False, allow_null=True)
     center_longitude = serializers.FloatField(min_value=-180, max_value=180, required=False, allow_null=True)
     radius_km = serializers.FloatField(min_value=0.1, max_value=100, required=False, allow_null=True)

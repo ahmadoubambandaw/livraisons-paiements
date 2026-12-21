@@ -59,7 +59,7 @@ class PickupLocation(models.Model):
 
 class DeliveryZone(models.Model):
     name = models.CharField(max_length=120, unique=True)
-    fee = models.DecimalField(max_digits=12, decimal_places=0, validators=[MinValueValidator(2000)])
+    fee = models.DecimalField(max_digits=12, decimal_places=0, validators=[MinValueValidator(500)])
     is_active = models.BooleanField(default=True)
     # Zone sur la carte : un cercle (centre + rayon). Facultatif : sans cercle, la zone se choisit à la main.
     center_latitude = models.FloatField(null=True, blank=True)

@@ -592,7 +592,7 @@ class DeliveryZoneTariffTests(BaseCase):
         self.client.force_authenticate(self.admin)
         response = self.client.post('/api/delivery-zones/', {
             'name': 'Médina',
-            'fee': 1999,
+            'fee': 499,
             'is_active': True,
         }, format='json')
         self.assertEqual(response.status_code, 400)
