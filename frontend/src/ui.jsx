@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { X, CheckCircle2, AlertCircle, Inbox, Minus, Plus } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Inbox, Minus, Plus, Route } from 'lucide-react';
 import { api } from './api';
 
 /* ---------- Formatage ---------- */
@@ -28,6 +28,24 @@ export function MapLink({ latitude, longitude, address, children }) {
     <a className="maps-link" href={mapsUrl(latitude, longitude, address)} target="_blank" rel="noreferrer">
       {children || 'Voir sur Google Maps'}
       {hasPoint && <small>{Number(latitude).toFixed(6)}, {Number(longitude).toFixed(6)}</small>}
+    </a>
+  );
+}
+
+/* Lien d'itinéraire (trajet routier, pas juste un point) : coordonnées GPS exactes des deux bouts.
+   Sans origine, Google Maps part automatiquement de la position actuelle de qui clique (idéal pour le livreur).
+   Sans coordonnées de destination, on retombe sur l'adresse saisie. */
+export const directionsUrl = (originLat, originLng, destLat, destLng, destAddress) => {
+  const destination = destLat != null && destLng != null ? `${destLat},${destLng}` : (destAddress || '');
+  const params = new URLSearchParams({ api: '1', destination, travelmode: 'driving' });
+  if (originLat != null && originLng != null) params.set('origin', `${originLat},${originLng}`);
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+};
+export function RouteLink({ originLatitude, originLongitude, destLatitude, destLongitude, destAddress, children }) {
+  if (destLatitude == null && destLongitude == null && !destAddress) return null;
+  return (
+    <a className="maps-link route-link" href={directionsUrl(originLatitude, originLongitude, destLatitude, destLongitude, destAddress)} target="_blank" rel="noreferrer">
+      <Route size={14} />{children || 'Itinéraire'}
     </a>
   );
 }

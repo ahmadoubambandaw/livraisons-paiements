@@ -3,7 +3,7 @@ import { Phone, MapPin, QrCode, Camera, X, BellRing, PackageX, RefreshCw, Bike, 
 import QRCode from 'qrcode';
 import AppAlerts from '../AppAlerts';
 import { api } from '../api';
-import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS, MapLink, mapsUrl } from '../ui';
+import { BrandWatermark, useLoad, useToast, money, Drawer, Field, Empty, Skeleton, ErrorNote, Provider, Avatar, Steps, Tag, LABELS, MapLink, mapsUrl, directionsUrl } from '../ui';
 
 const NEXT = { assigned: ['picked_up', "J'ai récupéré le colis"], picked_up: ['on_the_way', 'Je pars livrer'], on_the_way: ['delivered', 'Colis remis au client'] };
 
@@ -173,8 +173,9 @@ function Mission({ o, onSheet, step, onRefuse, onPay }) {
   const next = NEXT[o.delivery_status];
   const closed = ['delivered', 'failed', 'cancelled'].includes(o.delivery_status);
   const paid = o.payment_status === 'confirmed';
-  const pickupUrl = mapsUrl(o.pickup_latitude, o.pickup_longitude, o.pickup_address);
-  const dropoffUrl = mapsUrl(o.dropoff_latitude, o.dropoff_longitude, o.customer_address);
+  // Itinéraire routier depuis la position actuelle du livreur (pas juste un point sur la carte).
+  const pickupUrl = directionsUrl(null, null, o.pickup_latitude, o.pickup_longitude, o.pickup_address);
+  const dropoffUrl = directionsUrl(null, null, o.dropoff_latitude, o.dropoff_longitude, o.customer_address);
   return (
     <article className={'mission' + (closed ? ' closed' : '')}>
       {!closed && <div className="mission-eta"><b>{next ? NEXT_HINT[o.delivery_status] : 'Mission en cours'}</b><span>#{o.id} · {LABELS[o.delivery_status]}</span></div>}
@@ -198,8 +199,8 @@ function Mission({ o, onSheet, step, onRefuse, onPay }) {
       {!closed && (<>
         <div className="mission-links">
           <a className="btn ghost" href={'tel:' + o.customer_phone}><Phone size={18} />Appeler</a>
-          {o.pickup_address && <a className="btn ghost" href={pickupUrl} target="_blank" rel="noreferrer"><MapPin size={18} />Point d’enlèvement</a>}
-          <a className="btn ghost" href={dropoffUrl} target="_blank" rel="noreferrer"><MapPin size={18} />Itinéraire</a>
+          {o.pickup_address && <a className="btn ghost" href={pickupUrl} target="_blank" rel="noreferrer"><Navigation size={18} />Itinéraire enlèvement</a>}
+          <a className="btn ghost" href={dropoffUrl} target="_blank" rel="noreferrer"><Navigation size={18} />Itinéraire livraison</a>
         </div>
         {next && <button className="btn primary big" onClick={() => (next[0] === 'delivered' ? onSheet('delivered', o) : step(o, next[0]))}>{next[1]}</button>}
         <div className="mission-more">

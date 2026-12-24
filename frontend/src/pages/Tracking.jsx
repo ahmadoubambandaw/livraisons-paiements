@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Search, Truck, PackageCheck, ShieldCheck, RefreshCw, MapPin, XCircle, MessageSquareText, Phone, MessageCircle, Navigation, Wallet, CheckCircle2, FileDown, Clock, Star, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, apiUrl } from '../api';
-import { Badge, ErrorNote, Field, LABELS, Panel, Rail, dateTime, money } from '../ui';
+import { Badge, ErrorNote, Field, LABELS, Panel, Rail, RouteLink, dateTime, money } from '../ui';
 import TrackingMap from '../TrackingMap';
 import { distanceKm } from '../zones';
 import { rememberTracking, rememberedTracking } from '../trackingSession';
@@ -300,6 +300,8 @@ export default function Tracking({ onBack }) {
               {(order.items_description || order.items_photo) && <div className="tracking-package"><PackageCheck size={18} /><span>{order.items_description || 'Votre colis'}</span>{order.items_photo && <a className="tracking-package-photo" href={order.items_photo} target="_blank" rel="noreferrer"><img src={order.items_photo} alt="Photo du colis" /></a>}</div>}
               <Rail status={order.delivery_status} />
               {order.delivery_status === 'assigned' && order.pickup_assigned_at && <p className="tracking-wait"><MapPin size={16} />Temps d’attente avant récupération : <b>{elapsed(order.pickup_assigned_at, now)}</b></p>}
+              <RouteLink originLatitude={order.pickup_latitude} originLongitude={order.pickup_longitude}
+                destLatitude={order.dropoff_latitude} destLongitude={order.dropoff_longitude}>Itinéraire complet de la livraison</RouteLink>
               <ErrorNote>{updateError}</ErrorNote>
             </Panel>
 

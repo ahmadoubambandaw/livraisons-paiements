@@ -490,6 +490,7 @@ input, select, textarea { border-radius: var(--r-s); border-color: var(--line); 
 .maps-link { display: inline-flex; align-items: baseline; gap: 6px; color: var(--baobab); font-size: 12.5px; font-weight: 600; text-decoration: none; margin-top: 2px; }
 .maps-link:hover { text-decoration: underline; }
 .maps-link small { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.route-link { align-items: center; }
 .note { display: flex; gap: 8px; align-items: center; padding: 9px 14px; border-radius: 12px; background: #fdf4dc; border: 1px solid #f1dc9f; color: #6b4a00; font-size: 13.5px; }
 .bill { margin: 0; display: grid; gap: 6px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .bill > div { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
