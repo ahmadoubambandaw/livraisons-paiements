@@ -4,11 +4,11 @@ import { api } from '../api';
 import { ErrorNote, Field } from '../ui';
 
 const DRIVER_DOCS = [
-  { kind: 'photo', label: "Photo d'identité" },
-  { kind: 'cni', back: 'cni_back', label: 'Carte nationale d’identité', number: 'Numéro CNI', expiry: true },
-  { kind: 'permis', back: 'permis_back', label: 'Permis de conduire', number: 'Numéro du permis', expiry: true, required: false },
-  { kind: 'carte_grise', back: 'carte_grise_back', label: 'Carte grise du véhicule', number: 'Numéro de carte grise' },
-  { kind: 'assurance', back: 'assurance_back', label: 'Assurance du véhicule', number: 'Numéro de police', expiry: true },
+  { kind: 'photo', label: "🤳 Photo d'identité" },
+  { kind: 'cni', back: 'cni_back', label: '🪪 Carte nationale d’identité', number: 'Numéro CNI', expiry: true },
+  { kind: 'permis', back: 'permis_back', label: '🪪 Permis de conduire', number: 'Numéro du permis', expiry: true, required: false },
+  { kind: 'carte_grise', back: 'carte_grise_back', label: '🚗 Carte grise du véhicule', number: 'Numéro de carte grise' },
+  { kind: 'assurance', back: 'assurance_back', label: '📃 Assurance du véhicule', number: 'Numéro de police', expiry: true },
 ];
 const dateMin = () => new Date().toISOString().slice(0, 10);
 

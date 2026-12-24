@@ -157,7 +157,7 @@ export default function PublicOrder({ onBack }) {
               <legend>Point d’enlèvement</legend>
               <PlacePicker
                 id="pickup-place"
-                label="Nom de la boutique ou de l’expéditeur"
+                label="🙎🏽‍♂️/🙍🏽‍♀️ Nom de la boutique ou de l’expéditeur"
                 hint="Tapez le nom d’une enseigne connue : les suggestions proches de vous remplissent aussi l’adresse et la carte."
                 name={form.pickup_name}
                 onName={setValue('pickup_name')}
@@ -167,7 +167,7 @@ export default function PublicOrder({ onBack }) {
                   setError('');
                 }}
               />
-              <Field label="Téléphone de l’expéditeur"><input required type="tel" inputMode="tel" autoComplete="tel" value={form.pickup_phone} onChange={set('pickup_phone')} /></Field>
+              <Field label="📞 Téléphone de l’expéditeur"><input required type="tel" inputMode="tel" autoComplete="tel" value={form.pickup_phone} onChange={set('pickup_phone')} /></Field>
               <AddressPicker
                 id="pickup-address"
                 label="Adresse d’enlèvement"
@@ -182,8 +182,8 @@ export default function PublicOrder({ onBack }) {
             </fieldset>}
             {step === 1 && <fieldset ref={activeFields}>
               <legend>Coordonnées du destinataire</legend>
-              <Field label="Nom du destinataire"><input required maxLength={150} value={form.customer_name} onChange={set('customer_name')} /></Field>
-              <Field label="Téléphone du destinataire"><input required type="tel" inputMode="tel" value={form.customer_phone} onChange={set('customer_phone')} /></Field>
+              <Field label="🙎🏽‍♂️/🙍🏽‍♀️ Nom du destinataire"><input required maxLength={150} value={form.customer_name} onChange={set('customer_name')} /></Field>
+              <Field label="📞 Téléphone du destinataire"><input required type="tel" inputMode="tel" value={form.customer_phone} onChange={set('customer_phone')} /></Field>
               <AddressPicker
                 id="dropoff-address"
                 label="Adresse de livraison"
@@ -209,8 +209,8 @@ export default function PublicOrder({ onBack }) {
             </fieldset>}
             {step === 2 && <fieldset ref={activeFields}>
               <legend>Contenu et paiement</legend>
-              <Field label="Nature du colis (facultatif)"><textarea maxLength={1000} rows={2} value={form.items_description} onChange={set('items_description')} /></Field>
-              <Field label="Photo du colis (facultative)" hint="Elle aidera le livreur à reconnaître le colis.">
+              <Field label="📦 Nature du colis (facultatif)"><textarea maxLength={1000} rows={2} value={form.items_description} onChange={set('items_description')} /></Field>
+              <Field label="📷 Photo du colis (facultative)" hint="Elle aidera le livreur à reconnaître le colis.">
                 <input key={itemsPhoto ? "photo" : "empty"} type="file" accept="image/*" capture="environment" onChange={(event) => setItemsPhoto(event.target.files?.[0] || null)} />
                 {itemsPhotoUrl && <span className="items-photo-preview"><img src={itemsPhotoUrl} alt="Aperçu du colis" /><button type="button" className="btn link" onClick={() => setItemsPhoto(null)}>Retirer la photo</button></span>}
               </Field>
