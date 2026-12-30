@@ -24,7 +24,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-insecure-key')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
+# Par défaut, DEBUG reste actif seulement tant qu'aucune vraie clé secrète n'est fournie
+# (donc en local). Dès qu'une vraie clé (DJANGO_SECRET_KEY) est définie — signe d'un
+# environnement réel — DEBUG passe à "éteint" par défaut, sauf activation volontaire via
+# DJANGO_DEBUG=1 : on ne peut plus l'oublier allumé par erreur sur un nouvel environnement.
+_default_debug = '1' if SECRET_KEY == 'dev-only-insecure-key' else '0'
+DEBUG = os.environ.get('DJANGO_DEBUG', _default_debug) == '1'
 
 ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
@@ -66,6 +71,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -101,6 +107,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'django.template.context_processors.csp',  # requis pour que {% csp_nonce_attr %} (admin) fonctionne
             ],
         },
     },
@@ -230,6 +237,25 @@ if os.environ.get('CLOUDINARY_URL'):  # QR et preuves de livraison conservés ho
     INSTALLED_APPS = INSTALLED_APPS + ['cloudinary_storage', 'cloudinary']
     STORAGES['default'] = {'BACKEND': 'cloudinary_storage.storage.MediaCloudinaryStorage'}
 
+# En-têtes de sécurité additionnels pour les pages HTML servies par ce serveur (panneau
+# d'administration) : empêche le site d'être affiché dans un cadre (frame-ancestors), limite
+# d'où peuvent venir scripts/styles/images, et n'envoie l'adresse d'origine aux liens externes
+# que de façon minimale. Les gabarits de l'admin Django savent déjà utiliser le jeton (nonce)
+# que le middleware CSP génère à chaque requête.
+from django.utils.csp import CSP  # noqa: E402
+
+SECURE_REFERRER_POLICY = 'same-origin'
+SECURE_CSP = {
+    'default-src': [CSP.SELF],
+    'script-src': [CSP.SELF, CSP.NONCE],
+    'style-src': [CSP.SELF, CSP.NONCE, CSP.UNSAFE_INLINE],
+    'img-src': [CSP.SELF, 'data:', 'https://res.cloudinary.com'],
+    'font-src': [CSP.SELF],
+    'base-uri': [CSP.SELF],
+    'form-action': [CSP.SELF],
+    'frame-ancestors': [CSP.NONE],
+}
+
 if not DEBUG:
     if SECRET_KEY.startswith('dev-only'):
         raise ImproperlyConfigured('Définissez DJANGO_SECRET_KEY en production.')
@@ -237,5 +263,8 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = 3600
+    # Durée du HSTS : montée progressive depuis 1 heure (30 déc. 2026) vers 1 semaine, une fois
+    # le HTTPS confirmé stable depuis plusieurs mois. Prochaine étape : plusieurs mois, puis 1 an.
+    SECURE_HSTS_SECONDS = 604800
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o]
