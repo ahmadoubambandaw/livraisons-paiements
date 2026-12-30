@@ -10,7 +10,7 @@ services:
     plan: free
     buildCommand: ./build.sh
     startCommand: gunicorn config.wsgi:application
-    healthCheckPath: /admin/login/
+    healthCheckPath: /api/health/
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.3
@@ -22,6 +22,8 @@ services:
         value: "0"
       - key: DJANGO_ALLOWED_HOSTS
         value: livraisons-api.onrender.com
+      - key: DJANGO_ADMIN_PATH   # adresse du panneau admin ; mettre une valeur secrète non devinable (ex. gestion-x7k2)
+        sync: false
       - key: CORS_ORIGINS            # URL Netlify du frontend
         sync: false
       - key: CSRF_TRUSTED_ORIGINS    # ex: https://livraisons-api.onrender.com

@@ -121,11 +121,16 @@ def _public_tracking_data(order):
 
 
 class LoginView(ObtainAuthToken):
-    """Connexion par jeton ; distingue un compte en attente de validation d'un mauvais mot de passe."""
+    """Connexion par jeton ; distingue un compte en attente de validation d'un mauvais mot de passe.
+    Bloquée après plusieurs échecs (django-axes) : voir AXES_FAILURE_LIMIT dans settings.py."""
 
     def post(self, request, *args, **kwargs):
+        from axes.handlers.proxy import AxesProxyHandler
         username = str(request.data.get('username', '')).strip()
         password = str(request.data.get('password', ''))
+        if AxesProxyHandler.is_locked(request, credentials={'username': username}):
+            return Response({'detail': 'Trop de tentatives. Réessayez dans une heure.', 'code': 'locked'},
+                            status=status.HTTP_403_FORBIDDEN)
         user = User.objects.filter(username__iexact=username).first() if username else None
         if user and not user.is_active and user.check_password(password):
             return Response({'detail': 'Votre compte est en attente de validation par l’administration. '

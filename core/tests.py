@@ -897,6 +897,26 @@ class LoginViewTests(APITestCase):
         r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'faux-faux-faux'}, format='json')
         self.assertEqual(r.status_code, 400)
 
+    def test_locked_after_repeated_failures_even_with_right_password(self):
+        """Protection anti force brute (django-axes) : au-delà de la limite, même le bon mot
+        de passe est refusé pendant la période de blocage."""
+        from django.conf import settings
+        for _ in range(settings.AXES_FAILURE_LIMIT):
+            r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'faux-faux-faux'}, format='json')
+            self.assertEqual(r.status_code, 400)
+        r = self.client.post('/api/auth/login/', {'username': 'Bamba', 'password': 'MotDePasse2026!'}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+
+class AdminUrlTests(APITestCase):
+    def test_admin_path_is_configurable(self):
+        """Par défaut (sans DJANGO_ADMIN_PATH), le panneau reste sur /admin/ pour le développement local ;
+        une variable d'environnement permet de le déplacer en production (voir render.yaml)."""
+        from django.conf import settings
+        from django.urls import reverse
+        self.assertEqual(settings.ADMIN_URL_PATH, 'admin/')
+        self.assertEqual(reverse('admin:login'), '/admin/login/')
+
 
 class DispatchTransactionTests(TransactionTestCase):
     """PostgreSQL refuse SELECT ... FOR UPDATE hors transaction (SQLite l'ignore) : on le vérifie ici."""

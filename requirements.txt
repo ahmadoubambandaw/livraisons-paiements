@@ -9,3 +9,4 @@ django-cloudinary-storage==0.4.1
 Pillow==13.0.0
 pywebpush==2.5.0
 reportlab==5.2.0
+django-axes==9.1.1

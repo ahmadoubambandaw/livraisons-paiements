@@ -28,6 +28,10 @@ DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
 
 ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
+# Adresse du panneau d'administration : changeable par variable d'environnement pour ne pas
+# rester sur /admin/, la première adresse que les robots essaient automatiquement.
+ADMIN_URL_PATH = os.environ.get('DJANGO_ADMIN_PATH', 'admin').strip('/') + '/'
+
 
 # Application definition
 
@@ -41,6 +45,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'rest_framework',
     'rest_framework.authtoken',
+    'axes',
     'core',
 ]
 
@@ -54,7 +59,20 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'axes.middleware.AxesMiddleware',  # doit rester en dernier : bloque après trop d'essais ratés
 ]
+
+# Blocage après plusieurs échecs de connexion (admin ET API) : protège contre les essais
+# en masse de mots de passe. Verrouillage par couple identifiant + adresse IP, pour ne pas
+# bloquer tout le monde derrière une même IP partagée à cause d'une seule personne.
+AUTHENTICATION_BACKENDS = [
+    'axes.backends.AxesBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
+AXES_FAILURE_LIMIT = 5
+AXES_COOLOFF_TIME = 1  # heure
+AXES_LOCKOUT_PARAMETERS = [['username', 'ip_address']]
+AXES_RESET_ON_SUCCESS = True
 
 ROOT_URLCONF = 'config.urls'
 
