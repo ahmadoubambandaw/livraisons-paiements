@@ -24,6 +24,8 @@ services:
         value: livraisons-api.onrender.com
       - key: DJANGO_ADMIN_PATH   # adresse du panneau admin ; mettre une valeur secrète non devinable (ex. gestion-x7k2)
         sync: false
+      - key: SENTRY_DSN           # suivi des erreurs ; laisser vide pour désactiver (compte gratuit sur sentry.io)
+        sync: false
       - key: CORS_ORIGINS            # URL Netlify du frontend
         sync: false
       - key: CSRF_TRUSTED_ORIGINS    # ex: https://livraisons-api.onrender.com

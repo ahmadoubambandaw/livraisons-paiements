@@ -32,6 +32,21 @@ ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').sp
 # rester sur /admin/, la première adresse que les robots essaient automatiquement.
 ADMIN_URL_PATH = os.environ.get('DJANGO_ADMIN_PATH', 'admin').strip('/') + '/'
 
+# Suivi des erreurs (Sentry, offre gratuite) : actif seulement si SENTRY_DSN est défini
+# (voir render.yaml) ; sans cette variable, l'application tourne normalement, juste sans alerte.
+SENTRY_DSN = os.environ.get('SENTRY_DSN', '')
+if SENTRY_DSN:
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[DjangoIntegration()],
+        traces_sample_rate=0.1,
+        send_default_pii=False,  # ne jamais envoyer les données personnelles des utilisateurs à Sentry
+        environment='production' if not DEBUG else 'development',
+    )
+
 
 # Application definition
 

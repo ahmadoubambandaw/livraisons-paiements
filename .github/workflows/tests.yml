@@ -1,0 +1,40 @@
+# Lance les 109 tests automatiques à chaque envoi de code. Le déploiement (job "deploy")
+# n'est déclenché que si les tests réussissent : voir le "needs: test" ci-dessous. Tant que
+# RENDER_DEPLOY_HOOK n'est pas configuré (secret du dépôt), ce job "deploy" est ignoré et
+# Render continue de déployer tout seul à chaque push, comme avant — voir la note dans le
+# cahier des charges pour les deux réglages à faire sur le tableau de bord Render.
+name: Tests backend (bloque le déploiement si échec)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.3'
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt
+      - name: Lancer les tests
+        run: python manage.py test core
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Déclencher le déploiement Render (si configuré)
+        run: |
+          if [ -z "${{ secrets.RENDER_DEPLOY_HOOK }}" ]; then
+            echo "RENDER_DEPLOY_HOOK n'est pas configuré : rien à faire, Render gère son propre déploiement automatique."
+            exit 0
+          fi
+          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
